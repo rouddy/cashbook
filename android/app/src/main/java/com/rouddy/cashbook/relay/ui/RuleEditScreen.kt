@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -31,7 +30,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.InputChip
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -57,12 +55,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.rouddy.cashbook.relay.smsCapture
 import com.rouddy.cashbook.relay.Graph
 import com.rouddy.cashbook.relay.data.CardMapping
 import com.rouddy.cashbook.relay.data.ParseMode
@@ -273,7 +271,7 @@ fun RuleEditScreen(ruleId: String?, source: SourceType, onDone: () -> Unit) {
 
             HorizontalDivider()
             when (source) {
-                SourceType.SMS -> SmsTarget(vm, onPickSender = { picker = Picker.Sender })
+                SourceType.SMS -> smsCapture?.RuleTarget(vm)
                 SourceType.NOTIFICATION -> NotificationTarget(vm, onPickApp = { picker = Picker.App })
             }
             OutlinedTextField(
@@ -302,14 +300,6 @@ fun RuleEditScreen(ruleId: String?, source: SourceType, onDone: () -> Unit) {
             onDismiss = { picker = null },
             onPick = { pkg, label, sample ->
                 vm.update { it.copy(packageName = pkg, appLabel = label, sample = sample ?: it.sample) }
-                picker = null
-            },
-        )
-        Picker.Sender -> SenderPickerDialog(
-            onDismiss = { picker = null },
-            onPick = { address, sample ->
-                vm.addSender(address)
-                if (vm.rule.sample.isBlank()) vm.update { it.copy(sample = sample) }
                 picker = null
             },
         )
@@ -357,53 +347,7 @@ fun RuleEditScreen(ruleId: String?, source: SourceType, onDone: () -> Unit) {
     }
 }
 
-private enum class Picker { App, Sender, Sample }
-
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
-@Composable
-private fun SmsTarget(vm: RuleEditViewModel, onPickSender: () -> Unit) {
-    val rule = vm.rule
-    var input by remember { mutableStateOf("") }
-    SectionTitle("보내는 번호")
-    if (rule.senders.isNotEmpty()) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            rule.senders.forEach { number ->
-                InputChip(
-                    selected = false,
-                    onClick = {},
-                    label = { Text(PhoneNumber.format(number)) },
-                    trailingIcon = {
-                        IconButton(onClick = { vm.update { it.copy(senders = it.senders - number) } }, modifier = Modifier.size(24.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "$number 빼기", modifier = Modifier.size(18.dp))
-                        }
-                    },
-                )
-            }
-        }
-    }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(
-            value = input,
-            onValueChange = { input = it },
-            label = { Text("번호 추가") },
-            placeholder = { Text("예: 1544-7200") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-            modifier = Modifier.weight(1f),
-        )
-        TextButton(enabled = input.isNotBlank(), onClick = { if (vm.addSender(input)) input = "" }) { Text("추가") }
-    }
-    OutlinedButton(onClick = onPickSender, modifier = Modifier.fillMaxWidth()) { Text("받은 문자에서 번호 고르기") }
-    Text(
-        if (rule.senders.isEmpty()) {
-            "번호를 비우면 모든 문자에 적용됩니다 (아래 형식이 맞는 문자만 보냅니다)."
-        } else {
-            "이 번호에서 온 문자(장문 LMS 포함)만 처리합니다. RCS(채팅+)로 오는 메시지는 문자 앱 알림 규칙으로 받으세요."
-        },
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
+private enum class Picker { App, Sample }
 
 @Composable
 private fun NotificationTarget(vm: RuleEditViewModel, onPickApp: () -> Unit) {
@@ -425,7 +369,7 @@ private fun NotificationTarget(vm: RuleEditViewModel, onPickApp: () -> Unit) {
         value = rule.titleContains,
         onValueChange = { v -> vm.update { it.copy(titleContains = v) } },
         label = { Text("알림 제목에 포함 (선택)") },
-        supportingText = { Text("카카오톡·문자 앱처럼 여러 곳에서 알림이 오는 앱은 보낸 사람 이름을 넣으세요. 예: 신한카드") },
+        supportingText = { Text("카카오톡처럼 여러 곳에서 알림이 오는 앱은 보낸 사람 이름을 넣으세요. 예: 신한카드") },
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
@@ -452,7 +396,7 @@ private fun FormatSection(vm: RuleEditViewModel) {
     when (rule.parseMode) {
         ParseMode.TEMPLATE -> {
             Text(
-                "샘플 문자를 붙여 넣고 바뀌는 부분을 항목으로 바꾸세요. 공백·줄바꿈은 있어도 없어도 맞고, {*}는 아무 글자나 건너뜁니다." +
+                "샘플 원문을 붙여 넣고 바뀌는 부분을 항목으로 바꾸세요. 공백·줄바꿈은 있어도 없어도 맞고, {*}는 아무 글자나 건너뜁니다." +
                     (if (rule.source == SourceType.NOTIFICATION) " 알림은 \"제목\\n본문\"으로 맞춰 봅니다." else ""),
                 style = help,
                 color = helpColor,
@@ -499,7 +443,7 @@ private fun FormatSection(vm: RuleEditViewModel) {
         }
         ParseMode.SERVER -> Text(
             "원문을 그대로 보내고 가계부 서버의 카드 승인 문자 해석(금액·가맹점·일시·할부·취소·카드사·끝자리)을 씁니다. " +
-                "일반적인 카드사 형식이면 이것으로 충분합니다. 광고 문자도 금액이 있으면 거래가 되므로 '포함할 단어'(예: 승인)로 거르세요.",
+                "일반적인 카드사 형식이면 이것으로 충분합니다. 광고도 금액이 있으면 거래가 되므로 '포함할 단어'(예: 승인)로 거르세요.",
             style = help,
             color = helpColor,
         )
@@ -509,13 +453,13 @@ private fun FormatSection(vm: RuleEditViewModel) {
             checked = rule.sendRawIfUnmatched,
             onChange = { on -> vm.update { it.copy(sendRawIfUnmatched = on) } },
             title = "형식이 맞지 않아도 원문 보내기",
-            detail = "끄면 맞지 않는 문자는 보내지 않고 기록에 '건너뜀'으로 남깁니다.",
+            detail = "끄면 맞지 않는 메시지는 보내지 않고 기록에 '건너뜀'으로 남깁니다.",
         )
     }
     CheckRow(
         checked = rule.cancel,
         onChange = { on -> vm.update { it.copy(cancel = on) } },
-        title = "취소/환불 문자 형식",
+        title = "취소/환불 형식",
         detail = "이 규칙으로 보낸 금액은 음수(환불)로 저장됩니다. 승인 형식보다 위에 두세요.",
     )
 }
@@ -587,7 +531,7 @@ private fun CardMappingSection(vm: RuleEditViewModel, paymentChoices: List<Choic
     val help = MaterialTheme.typography.bodySmall
     Text("카드별 결제수단", style = MaterialTheme.typography.titleSmall)
     Text(
-        "같은 형식으로 여러 카드의 문자가 오면, 형식에서 뽑은 {카드}·{끝자리} 값에 따라 결제수단을 고릅니다. " +
+        "같은 형식으로 여러 카드의 승인 메시지가 오면, 형식에서 뽑은 {카드}·{끝자리} 값에 따라 결제수단을 고릅니다. " +
             "그 값에 '카드 값'이 들어 있으면 맞고(공백·대소문자 무시), 여러 줄이 맞으면 더 긴 카드 값의 줄을 씁니다.",
         style = help,
         color = MaterialTheme.colorScheme.onSurfaceVariant,

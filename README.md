@@ -13,7 +13,7 @@ Google 계정으로 로그인하고, 장부·거래 등은 계정마다 따로 �
 |---|---|
 | [server/README.md](server/README.md) | 서버 코드 구조, GraphQL 리졸버 위치, 데이터베이스 ERD |
 | [web/README.md](web/README.md) | 프론트엔드 코드 구조, 화면 명세 |
-| [android/README.md](android/README.md) | 안드로이드 앱: 화면(대시보드·수동 입력·최근 내역·설정), 문자·앱 알림 규칙, 형식 템플릿, 빌드·시험 |
+| [android/README.md](android/README.md) | 안드로이드 앱: 화면(대시보드·수동 입력·최근 내역·설정), 앱 알림 규칙, 문자 포함판, 빌드·시험·Play 출시 준비 |
 | [k8s/README.md](k8s/README.md) | Kubernetes 배포: 서버 이미지, 웹 빌드 PVC, DB(SQLite PVC 또는 MySQL), 백업·복원 |
 
 ## 화면
@@ -268,7 +268,7 @@ curl -X POST https://cashbook.ster.pe.kr/api/ingest -H 'Authorization: Bearer cb
 `GET /api/ingest/options`(같은 토큰)는 `ledger`·`category`·`card`에 넣을 수 있는 이름 목록을 돌려줍니다(보관한 항목 제외, 기본 장부가 먼저):
 `{"ok": true, "ledgers": [{"name": "가계부", "isDefault": true}], "categories": [{"name": "외식", "ledger": "가계부", "kind": "EXPENSE"}], "paymentMethods": [{"name": "MG+S", "kind": "CREDIT_CARD", "issuer": "하나", "last4": "1234", "aliases": []}]}`
 
-플랫폼별 연결: 아이폰은 단축어 자동화(메시지 수신 → "URL의 콘텐츠 가져오기"로 POST), 안드로이드는 이 저장소의 **자동 입력 앱**([android/](android/README.md) — 보내는 번호·앱별 규칙과 문자 형식 템플릿, 장문 LMS, 재시도)이나 문자 전달 앱·MacroDroid·Tasker의 HTTP 요청으로 같은 엔드포인트를 호출합니다 (설정 화면에 단계별 안내).
+플랫폼별 연결: 아이폰은 단축어 자동화(메시지 수신 → "URL의 콘텐츠 가져오기"로 POST), 안드로이드는 이 저장소의 **자동 입력 앱**([android/](android/README.md) — 기본판은 결제 앱 알림, 문자 포함판은 SMS·장문 LMS도 지원)이나 문자 전달 앱·MacroDroid·Tasker의 HTTP 요청으로 같은 엔드포인트를 호출합니다 (설정 화면에 단계별 안내).
 
 GraphQL로도 같은 기능을 씁니다 (로그인 세션 또는 API 토큰): `mutation { ingestTransaction(input: {text: "..."}) { created duplicate transaction { id } } }`
 

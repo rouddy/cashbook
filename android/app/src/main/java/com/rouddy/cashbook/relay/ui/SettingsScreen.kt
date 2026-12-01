@@ -241,7 +241,7 @@ private fun ServerPane(contentPadding: PaddingValues, snackbar: SnackbarHostStat
         Row(verticalAlignment = Alignment.Top) {
             Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(top = 2.dp).size(16.dp))
             Text(
-                "  토큰과 받은 문자 기록은 이 기기 앱 저장소에만 두고 백업에서 제외합니다. " +
+                "  이 기기에 저장한 API 토큰과 업로드 기록은 백업에서 제외합니다. " +
                     "연결 확인은 빈 요청을 자동 입력 API로 보내 인증을 확인하고, GraphQL 읽기도 되는지 봅니다. 거래는 만들지 않습니다.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

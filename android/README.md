@@ -1,7 +1,6 @@
 # 가계부 자동 입력 (Android)
 
-카드 승인 **문자**나 결제 앱의 **푸시 알림**을 받으면, 미리 정한 규칙에 맞는 것만 골라 가계부 서버의
-자동 입력 API(`POST /api/ingest`)로 바로 올리는 안드로이드 앱입니다.
+결제 앱의 **푸시 알림**에서 규칙에 맞는 원문을 골라 가계부 서버(`POST /api/ingest`)에 올리는 안드로이드 앱입니다. 직접 배포하는 문자 포함판은 카드 승인 SMS·장문(LMS/MMS)도 처리합니다.
 휴대폰에서 바로 보는 **대시보드**, 지출·수입·장부 이체를 넣는 **수동 입력**, 들어온 거래를 이어서 보는 **최근 내역**도 있습니다
 (가계부 GraphQL `POST /api/graphql`, 자동 입력과 같은 토큰).
 
@@ -10,20 +9,36 @@
 
 ## 빌드·설치
 
+| Flavor | 앱 ID | 자동 입력 |
+|---|---|---|
+| `play` (기본) | `com.rouddy.cashbook.relay.play` | 앱 알림. 기본 문자 앱과 SMS 배달 수신기를 등록한 앱은 알림 선택·수집 대상에서 제외 |
+| `withSms` (직접 배포) | `com.rouddy.cashbook.relay` | 앱 알림, SMS·MMS 수신, 받은 문자에서 번호·샘플 선택 |
+
+문자 포함판은 기존 APK와 앱 ID가 같아 같은 키로 서명하면 업데이트할 수 있습니다. 두 판은 함께 설치할 수 있고 서버 설정·규칙·기기 내 기록은 따로 저장합니다.
+
 ```bash
 cd android
-./gradlew assembleDebug                 # → app/build/outputs/apk/debug/cashbook_<versionName>_<versionCode>.apk
-./gradlew installDebug                  # 연결된 기기/에뮬레이터에 설치
-./gradlew testDebugUnitTest lintDebug   # 단위 테스트(형식 해석·규칙·응답 처리) + 린트
-./gradlew assembleRelease               # → app/build/outputs/apk/release/cashbook_<versionName>_<versionCode>.apk
+./gradlew assembleDebug                             # 기본 Play판 APK
+./gradlew :app:installPlayDebug                     # 연결된 기기에 Play판 설치
+./gradlew :app:testPlayDebugUnitTest :app:lintPlayDebug
+./gradlew :app:bundlePlayRelease                    # Play Console 제출용 AAB
+./gradlew -PenableSmsFlavor=true :app:assembleWithSmsRelease
+./gradlew -PenableSmsFlavor=true :app:testWithSmsDebugUnitTest :app:lintWithSmsDebug
 ```
 
-`ANDROID_HOME`(또는 `local.properties`의 `sdk.dir`)에 Android SDK가 있어야 합니다. Android Studio로 `android/` 폴더를 열어도 됩니다.
+AAB는 `app/build/outputs/bundle/playRelease/app-play-release.aab`, APK는 `app/build/outputs/apk/<flavor>/<debug|release>/cashbook_<flavor>_<versionName>_<versionCode>.apk`에 생깁니다.
+`ANDROID_HOME` 또는 `local.properties`의 `sdk.dir`로 Android SDK를 지정합니다. Android Studio에서 `android/`를 열면 기본 변형은 `playDebug`입니다. 문자 포함판도 선택하려면 로컬 Gradle 속성에 `enableSmsFlavor=true`를 설정하고 동기화한 뒤 **Build Variants**에서 `withSmsDebug`를 선택하세요.
 
-릴리스 서명은 환경 변수(또는 `~/.gradle/gradle.properties`의 같은 이름 속성) `CASHBOOK_KEYSTORE_FILE`, `CASHBOOK_KEYSTORE_PASSWORD`,
-`CASHBOOK_KEY_ALIAS`, `CASHBOOK_KEY_PASSWORD`로 합니다. 없으면 릴리스 APK는 서명 없이 만들어져 설치할 수 없습니다.
-CircleCI(`.circleci/config.yml`의 `android-apk`)는 키스토어를 `CASHBOOK_KEYSTORE_BASE64`로 받아 서명한 릴리스 APK를 아티팩트로 남깁니다.
-이미 설치한 앱과 서명 키가 다르면 업데이트 설치가 거부되므로(지우고 다시 설치하면 규칙·설정이 사라짐), 키는 한 번 정해 계속 씁니다.
+릴리스 서명은 환경 변수 또는 `~/.gradle/gradle.properties`의 `CASHBOOK_KEYSTORE_FILE`, `CASHBOOK_KEYSTORE_PASSWORD`, `CASHBOOK_KEY_ALIAS`, `CASHBOOK_KEY_PASSWORD`로 설정합니다. 키를 생략하면 서명 없는 결과물이 생성됩니다.
+CircleCI의 `android-apk` 작업은 설정한 키로 서명한 Play AAB(`bundle/`)와 문자 포함 APK(`apk/`)를 보관합니다.
+
+## Google Play 출시 준비
+
+1. Play Console에서 Play판 앱 ID를 확인하고 Play 앱 서명을 설정합니다. 업로드 키로 서명한 `app-play-release.aab`를 내부 테스트 트랙에 올리세요. 다음 번들부터는 `android/app/build.gradle.kts`의 `versionCode`를 이전 업로드보다 높입니다. [앱 서명](https://developer.android.com/studio/publish/app-signing?hl=ko) · [출시 준비](https://support.google.com/googleplay/android-developer/answer/9859348?hl=ko)
+2. 알림 접근 설정을 열기 전에 앱 안에서 백그라운드로 읽는 알림 제목·본문, 최근 샘플의 기기 내 보관, 규칙과 일치한 원문·거래 정보를 사용자가 지정한 서버에 전송하는 목적을 설명하고 동의·거절을 받도록 구현하세요. 수동 입력은 알림 접근 없이도 시험하세요. 개인정보처리방침에는 보관·삭제 방법과 문의처를 적고 앱과 스토어에서 열 수 있게 합니다. [사용자 데이터 정책](https://support.google.com/googleplay/android-developer/answer/10144311?hl=ko) · [고지와 동의](https://support.google.com/googleplay/android-developer/answer/11150561?hl=ko)
+3. 현재 권한 화면은 배터리 최적화 예외를 직접 요청합니다. Play판은 WorkManager 재시도와 일반 배터리 설정으로 충분한지 먼저 시험하고, 충분하면 직접 요청 권한과 동작을 제거하세요. [Doze와 앱 대기](https://developer.android.com/training/monitoring-device-state/doze-standby?hl=ko)
+4. 실제 서버 전송과 저장을 기준으로 **데이터 보안** 및 **금융 기능** 양식을 작성하세요. 앱에서 계정 생성을 제공하거나 웹 가입으로 연결하는 경우 앱 안과 웹에 계정·관련 데이터 삭제 요청 경로도 준비합니다. [데이터 보안](https://support.google.com/googleplay/android-developer/answer/10787469?hl=ko) · [금융 기능 신고](https://support.google.com/googleplay/android-developer/answer/13849271?hl=ko) · [계정 삭제](https://support.google.com/googleplay/android-developer/answer/13327111?hl=ko)
+5. 스토어 설명·스크린샷에는 Play판의 앱 알림 기반 자동 입력과 수동 입력을 보여 주세요. **앱 액세스 권한**에는 가상 거래가 들어 있는 심사용 서버 주소·전용 API 토큰·연결 순서를 제공하세요. 콘텐츠 등급·대상 연령·광고 여부도 작성합니다. 2023년 11월 13일 이후 개설한 개인 개발자 계정은 테스터 12명 이상이 연속 14일 비공개 테스트에 참여한 뒤 프로덕션 액세스를 신청합니다. [심사 준비](https://support.google.com/googleplay/android-developer/answer/9859455?hl=ko) · [개인 계정 테스트 요건](https://support.google.com/googleplay/android-developer/answer/14151465?hl=ko)
 
 ## 화면
 
@@ -47,19 +62,19 @@ CircleCI(`.circleci/config.yml`의 `android-apk`)는 키스토어를 `CASHBOOK_K
 2. **권한**(설정 → 권한): 필요한 것만 허용합니다.
    | 항목 | 필요한 경우 |
    |---|---|
-   | 문자 받기 (`RECEIVE_SMS`) | 문자 규칙 |
-   | 문자 읽기 (`READ_SMS`, `RECEIVE_MMS`) | 장문(LMS) 승인 문자, "받은 문자에서 번호 고르기", 샘플 가져오기 |
+   | 문자 받기 (`RECEIVE_SMS`) | 문자 포함판의 문자 규칙 |
+   | 문자 읽기 (`READ_SMS`, `RECEIVE_MMS`) | 문자 포함판의 장문(LMS) 승인 문자, "받은 문자에서 번호 고르기", 샘플 가져오기 |
    | 알림 접근 | 앱 알림 규칙 |
    | 배터리 최적화 제외 | 권장 (제조사 절전으로 알림 서비스가 멈추는 것 방지) |
    | 알림 표시 | 업로드 실패 알림 (선택) |
 
    Android 13 이상에서 APK를 직접 설치하면 알림 접근·문자 권한이 "제한된 설정"으로 막힐 수 있습니다.
    **앱 정보 → ⋮ → 제한된 설정 허용** 후 다시 허용하세요(adb로 설치하면 해당 없음).
-3. **규칙 추가**(설정 → 규칙의 오른쪽 아래 버튼) → 문자 규칙 / 앱 알림 규칙.
+3. **규칙 추가**(설정 → 규칙의 오른쪽 아래 버튼) → 앱 알림 규칙을 만듭니다. 문자 포함판에서는 문자 규칙도 고를 수 있습니다.
 
 ## 규칙
 
-설정 → 규칙 탭의 목록이 규칙 목록입니다. 문자 규칙과 앱 알림 규칙으로 나뉘고, 각각 **위에서부터** 맞춰 보아 처음 맞는 규칙을 씁니다
+설정 → 규칙 탭의 목록이 규칙 목록입니다. 각 출처(앱 알림, 문자 포함판의 문자)에서 **위에서부터** 맞춰 보아 처음 맞는 규칙을 씁니다
 (⋮ → 위로/아래로). 스위치로 규칙마다 켜고 끕니다.
 
 | 항목 | 문자 규칙 | 앱 알림 규칙 |
@@ -123,9 +138,9 @@ NotificationListenerService ──┘
         → RuleMatcher(규칙·형식) → 기록(history.json, 원문 중복 무시) → UploadWorker → POST /api/ingest
 ```
 
-- **장문(LMS)**: `[Web발신]` 승인 문자는 길면 LMS(MMS)로 와서 SMS 방송이 없습니다. 장문 도착 신호(WAP push)를 받으면
+- **문자 포함판의 장문(LMS)**: `[Web발신]` 승인 문자는 길면 LMS(MMS)로 와서 SMS 방송이 없습니다. 장문 도착 신호(WAP push)를 받으면
   기본 문자 앱이 내려받아 저장한 본문을 문자 저장소에서 읽습니다(`READ_SMS` 필요). 처음 허용할 때 그 전 메시지는 건너뜁니다.
-- **RCS(채팅+)** 메시지는 문자 저장소·방송으로 오지 않습니다. 이 경우 문자 앱(삼성 메시지·Google 메시지)을 **앱 알림 규칙**으로 고르고 제목에 보낸 사람을 넣으세요.
+- **RCS(채팅+)** 메시지는 문자 저장소·방송으로 오지 않습니다. 문자 포함판에서는 문자 앱(삼성 메시지·Google 메시지)을 **앱 알림 규칙**으로 고르고 제목에 보낸 사람을 넣으세요.
 - **업로드**: WorkManager가 네트워크가 있을 때 바로(긴급 작업) 보냅니다. 네트워크·서버 오류(5xx·408·429)는 30초부터 늘려 가며 10번까지 다시 시도하고,
   401·403·404·422 같은 오류는 바로 "실패"로 두고 알림을 띄웁니다. 설정 → 업로드 기록 탭에서 결과(입력된 금액·카테고리·결제수단·경고)와 원문·보낸 JSON을 보고 다시 보낼 수 있습니다.
 - **기록**은 최근 300건(건너뜀은 30건)만 기기에 둡니다. 최근 알림 목록(샘플용)은 메모리에만 두고 앱이 다시 시작되면 지워집니다.
@@ -145,7 +160,8 @@ app/src/main/java/com/rouddy/cashbook/relay/
   ingest/Ingestor.kt       받은 메시지 처리·다시 보내기
   ingest/UploadWorker.kt   서버 전송·재시도
   ingest/CashbookApi.kt    /api/ingest, 연결 확인, 응답 해석
-  source/                  SmsReceiver, MmsReceiver + MmsWorker, MessageReader(문자 저장소), NotificationCaptureService
+  source/                  NotificationCaptureService
+  # src/withSms/java/.../source/ 에 SmsReceiver, MmsReceiver, MmsWorker, MessageReader가 있다.
   data/UiPrefs.kt          화면 선택 상태(SharedPreferences): 최근 내역 "자동 입력만"·"미분류만", 대시보드 장부
   book/                    가계부 GraphQL: Queries(문서), BookModels(응답), BookApi(해석·오류 종류·BookRepository),
                            EntryForm(수동 입력 규칙·요청 JSON), TxEdit(최근 내역 고치기 — 바뀐 값만 보내는 patch), BookFormat(금액·날짜·이체 표시)
@@ -165,16 +181,20 @@ sqlite3 server/data/cashbook.db ".backup /tmp/cashbook-android-e2e.db"
 
 # 2) 앱 설치, 에뮬레이터의 127.0.0.1:8001을 PC로 연결 → 앱 서버 주소 http://127.0.0.1:8001
 #    (installDebug는 연결된 모든 기기에 설치하므로 실제 휴대폰이 연결돼 있으면 adb -s로 에뮬레이터에만 설치)
-cd android && ./gradlew assembleDebug && adb -s emulator-5554 install -r app/build/outputs/apk/debug/cashbook_*.apk
+cd android
+./gradlew :app:assemblePlayDebug
+adb -s emulator-5554 install -r app/build/outputs/apk/play/debug/cashbook_play_*.apk
 adb -s emulator-5554 reverse tcp:8001 tcp:8001
 #    토큰은 사본 서버 웹(http://127.0.0.1:8001) 설정 → API 토큰에서 발급해 넣는다
 
-# 3) 승인 문자 보내기 (문자 규칙의 번호를 15447200으로)
-adb emu sms send 15447200 "신한카드(1234)승인 홍*동 12,500원(일시불)10/23 12:34 스타벅스 누적1,234,567원"
+# 3) 문자 수신도 시험할 때는 문자 포함판을 설치하고 그 앱에서 서버와 문자 규칙(15447200)을 설정
+./gradlew -PenableSmsFlavor=true :app:assembleWithSmsDebug
+adb -s emulator-5554 install -r app/build/outputs/apk/withSms/debug/cashbook_withSms_*.apk
+adb -s emulator-5554 emu sms send 15447200 "신한카드(1234)승인 홍*동 12,500원(일시불)10/23 12:34 스타벅스 누적1,234,567원"
 
 # 4) 알림 보내기 (앱 알림 규칙의 앱을 com.android.shell로)
-adb shell cmd notification post -t "카카오페이" test-tag "스타벅스 4,500원 결제 완료"
+adb -s emulator-5554 shell cmd notification post -t "카카오페이" test-tag "스타벅스 4,500원 결제 완료"
 ```
 
-권한은 adb로도 줄 수 있습니다: `adb shell pm grant com.rouddy.cashbook.relay android.permission.RECEIVE_SMS`(READ_SMS·RECEIVE_MMS 동일),
-`adb shell cmd notification allow_listener com.rouddy.cashbook.relay/.source.NotificationCaptureService`.
+Play판의 알림 접근은 `adb -s emulator-5554 shell cmd notification allow_listener com.rouddy.cashbook.relay.play/com.rouddy.cashbook.relay.source.NotificationCaptureService`로도 허용할 수 있습니다.
+문자 포함판의 알림 구성요소는 `com.rouddy.cashbook.relay/.source.NotificationCaptureService`이고, 문자 권한은 `adb -s emulator-5554 shell pm grant com.rouddy.cashbook.relay android.permission.RECEIVE_SMS`로 허용합니다(`READ_SMS`·`RECEIVE_MMS` 동일).

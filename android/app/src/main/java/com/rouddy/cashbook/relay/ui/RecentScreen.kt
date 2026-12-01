@@ -345,7 +345,7 @@ private fun RecentList(vm: RecentViewModel, onOpenSettings: () -> Unit, onSelect
                 Text(
                     when {
                         vm.filter.uncategorizedOnly -> if (vm.filter.autoOnly) "항목이 없는 자동 입력 거래가 없습니다." else "항목이 없는 거래가 없습니다."
-                        vm.filter.autoOnly -> "자동 입력된 거래가 없습니다. 설정 → 규칙에서 카드 문자·앱 알림 규칙을 만드세요."
+                        vm.filter.autoOnly -> "자동 입력된 거래가 없습니다. 설정 → 규칙에서 자동 입력 규칙을 만드세요."
                         else -> "거래가 없습니다."
                     },
                     style = MaterialTheme.typography.bodyMedium,

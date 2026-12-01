@@ -6,6 +6,7 @@ import android.content.Context
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationManagerCompat
+import com.rouddy.cashbook.relay.acceptsNotificationFrom
 import com.rouddy.cashbook.relay.Graph
 import com.rouddy.cashbook.relay.data.SourceType
 import com.rouddy.cashbook.relay.ingest.IncomingMessage
@@ -31,7 +32,7 @@ class NotificationCaptureService : NotificationListenerService() {
         if (sbn.packageName == packageName) return
         val notification = sbn.notification ?: return
         if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
-        if (sbn.isOngoing) return
+        if (sbn.isOngoing || !acceptsNotificationFrom(this, sbn.packageName)) return
         val extras = notification.extras ?: return
         val title = (extras.getCharSequence(Notification.EXTRA_TITLE_BIG) ?: extras.getCharSequence(Notification.EXTRA_TITLE))
             ?.toString()?.trim().orEmpty()

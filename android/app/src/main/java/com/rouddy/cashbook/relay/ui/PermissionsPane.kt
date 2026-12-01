@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.rouddy.cashbook.relay.data.AppConfig
 import com.rouddy.cashbook.relay.data.SourceType
-import com.rouddy.cashbook.relay.source.MmsWorker
+import com.rouddy.cashbook.relay.smsCapture
 import kotlinx.coroutines.launch
 
 /** 화면이 다시 보일 때마다(설정 앱에서 돌아올 때) 새로 읽는 권한 상태와, 직접 새로 읽기 */
@@ -59,7 +59,7 @@ data class PermissionNeeds(val sms: Boolean, val notifications: Boolean) {
 
     companion object {
         fun of(config: AppConfig?) = PermissionNeeds(
-            sms = config?.rules?.any { it.enabled && it.source == SourceType.SMS } == true,
+            sms = smsCapture != null && config?.rules?.any { it.enabled && it.source == SourceType.SMS } == true,
             notifications = config?.rules?.any { it.enabled && it.source == SourceType.NOTIFICATION } == true,
         )
     }
@@ -72,32 +72,34 @@ fun PermissionsPane(contentPadding: PaddingValues, config: AppConfig?) {
     val scope = rememberCoroutineScope()
     val (permissions, refresh) = rememberPermissionState()
     val needs = PermissionNeeds.of(config)
-    val smsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        refresh()
-        scope.launch { MmsWorker.initCursor(context) }
-    }
     val notifyLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
-    val onSmsPermission = { smsLauncher.launch(PermissionState.SMS_PERMISSIONS) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(contentPadding)) {
         ElevatedCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
             Column(Modifier.padding(vertical = 8.dp)) {
-                StatusRow(
-                    permissions.receiveSms,
-                    needs.sms,
-                    "문자 받기",
-                    if (permissions.receiveSms) "허용됨" else "문자 규칙을 쓰려면 필요",
-                    "허용",
-                    onSmsPermission,
-                )
-                StatusRow(
-                    permissions.readSms,
-                    needs.sms,
-                    "문자 읽기",
-                    if (permissions.readSms) "허용됨 — 장문(LMS) 승인 문자도 받습니다" else "장문(LMS) 문자와 받은 번호 목록에 필요",
-                    "허용",
-                    onSmsPermission,
-                )
+                smsCapture?.let { capture ->
+                    val smsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+                        refresh()
+                        scope.launch { capture.initCursor(context) }
+                    }
+                    val onSmsPermission = { smsLauncher.launch(capture.permissions) }
+                    StatusRow(
+                        permissions.receiveSms,
+                        needs.sms,
+                        "문자 받기",
+                        if (permissions.receiveSms) "허용됨" else "문자 규칙을 쓰려면 필요",
+                        "허용",
+                        onSmsPermission,
+                    )
+                    StatusRow(
+                        permissions.readSms,
+                        needs.sms,
+                        "문자 읽기",
+                        if (permissions.readSms) "허용됨 — 장문(LMS) 승인 문자도 받습니다" else "장문(LMS) 문자와 받은 번호 목록에 필요",
+                        "허용",
+                        onSmsPermission,
+                    )
+                }
                 StatusRow(
                     permissions.notificationAccess,
                     needs.notifications,
@@ -135,7 +137,7 @@ fun PermissionsPane(contentPadding: PaddingValues, config: AppConfig?) {
             }
         }
         Text(
-            "빨간 표시는 켜 둔 규칙에 꼭 필요한 권한입니다. 문자 규칙만 쓰면 알림 접근은, 앱 알림 규칙만 쓰면 문자 권한은 필요 없습니다.",
+            "빨간 표시는 켜 둔 규칙에 필요한 권한입니다.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(16.dp),

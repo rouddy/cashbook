@@ -11,6 +11,7 @@ plugins {
 fun signingValue(name: String): String? =
     providers.environmentVariable(name).orElse(providers.gradleProperty(name)).orNull
 val releaseKeystore = signingValue("CASHBOOK_KEYSTORE_FILE")
+val enableSmsFlavor = providers.gradleProperty("enableSmsFlavor").orNull == "true"
 
 android {
     namespace = "com.rouddy.cashbook.relay"
@@ -24,6 +25,18 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.2.0"
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("play") {
+            dimension = "distribution"
+            applicationIdSuffix = ".play"
+            isDefault = true
+        }
+        create("withSms") {
+            dimension = "distribution"
+        }
     }
 
     signingConfigs {
@@ -56,13 +69,16 @@ android {
     }
 }
 
-// APK 이름: cashbook_<versionName>_<versionCode>.apk (빌드 타입은 폴더로 구분: outputs/apk/<debug|release>/)
 // 새 Variant API에는 출력 파일 이름 설정이 공개되어 있지 않아 구현 클래스(VariantOutputImpl)를 쓴다.
 androidComponents {
+    beforeVariants(selector().withFlavor("distribution" to "withSms")) {
+        it.enable = enableSmsFlavor
+    }
     onVariants { variant ->
+        val flavor = variant.flavorName
         variant.outputs.forEach { output ->
             (output as? VariantOutputImpl)?.outputFileName?.set(
-                output.versionName.zip(output.versionCode) { name, code -> "cashbook_${name}_$code.apk" },
+                output.versionName.zip(output.versionCode) { name, code -> "cashbook_${flavor}_${name}_$code.apk" },
             )
         }
     }

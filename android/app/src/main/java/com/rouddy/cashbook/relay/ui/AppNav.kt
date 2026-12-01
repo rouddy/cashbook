@@ -52,7 +52,7 @@ object RecentRoute
 object SettingsRoute
 
 @Serializable
-data class RuleRoute(val id: String? = null, val source: String = SourceType.SMS.name)
+data class RuleRoute(val id: String? = null, val source: String = SourceType.NOTIFICATION.name)
 
 /** 하단 메뉴로 오가는 화면 */
 private enum class TopLevel(val route: Any, val routeClass: KClass<*>, val label: String, val icon: ImageVector) {
