@@ -44,12 +44,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rouddy.cashbook.relay.Graph
+import com.rouddy.cashbook.relay.R
 import com.rouddy.cashbook.relay.data.AppConfig
 import com.rouddy.cashbook.relay.data.Rule
 import com.rouddy.cashbook.relay.data.SourceType
@@ -148,6 +151,8 @@ fun SettingsScreen(
 @Composable
 private fun ServerPane(contentPadding: PaddingValues, snackbar: SnackbarHostState) {
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
     val scope = rememberCoroutineScope()
     var loaded by rememberSaveable { mutableStateOf(false) }
     var url by rememberSaveable { mutableStateOf("") }
@@ -247,5 +252,12 @@ private fun ServerPane(contentPadding: PaddingValues, snackbar: SnackbarHostStat
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        TextButton(onClick = {
+            try {
+                uriHandler.openUri(privacyPolicyUrl)
+            } catch (_: IllegalArgumentException) {
+                scope.launch { snackbar.showSnackbar("브라우저에서 열어 주세요. $privacyPolicyUrl") }
+            }
+        }) { Text("개인정보처리방침") }
     }
 }
