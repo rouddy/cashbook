@@ -77,7 +77,7 @@ fun rememberSettingsAlerts(config: AppConfig?): SettingsAlerts {
     val (permissions, _) = rememberPermissionState()
     return SettingsAlerts(
         serverMissing = config != null && config.settings.serverUrl.isBlank(),
-        permissionMissing = PermissionNeeds.of(config).missing(permissions),
+        permissionMissing = PermissionNeeds.of(config).missing(permissions, Graph.prefs.notificationConsent),
         failed = records.count { it.status == UploadStatus.FAILED },
     )
 }

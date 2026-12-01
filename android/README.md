@@ -35,7 +35,7 @@ CircleCI의 `android-apk` 작업은 설정한 키로 서명한 Play AAB(`bundle/
 ## Google Play 출시 준비
 
 1. Play Console에서 Play판 앱 ID를 확인하고 Play 앱 서명을 설정합니다. 업로드 키로 서명한 `app-play-release.aab`를 내부 테스트 트랙에 올리세요. 다음 번들부터는 `android/app/build.gradle.kts`의 `versionCode`를 이전 업로드보다 높입니다. [앱 서명](https://developer.android.com/studio/publish/app-signing?hl=ko) · [출시 준비](https://support.google.com/googleplay/android-developer/answer/9859348?hl=ko)
-2. 알림 접근 설정을 열기 전에 앱 안에서 백그라운드로 읽는 알림 제목·본문, 최근 샘플의 기기 내 보관, 규칙과 일치한 원문·거래 정보를 사용자가 지정한 서버에 전송하는 목적을 설명하고 동의·거절을 받도록 구현하세요. 수동 입력은 알림 접근 없이도 시험하세요. 개인정보처리방침에는 보관·삭제 방법과 문의처를 적고 앱과 스토어에서 열 수 있게 합니다. [사용자 데이터 정책](https://support.google.com/googleplay/android-developer/answer/10144311?hl=ko) · [고지와 동의](https://support.google.com/googleplay/android-developer/answer/11150561?hl=ko)
+2. 설정 → 권한 → **알림 사용**에서 사용자가 안내에 동의한 뒤 시스템 알림 접근을 켭니다. 두 조건이 갖춰져야 제목·본문을 읽습니다. **동의 철회**는 새 알림 수집을 중지하고 메모리의 최근 샘플을 비웁니다. 대시보드·수동 입력은 동의 없이 사용할 수 있습니다. [고지와 동의](https://support.google.com/googleplay/android-developer/answer/11150561?hl=ko)
 3. 현재 권한 화면은 배터리 최적화 예외를 직접 요청합니다. Play판은 WorkManager 재시도와 일반 배터리 설정으로 충분한지 먼저 시험하고, 충분하면 직접 요청 권한과 동작을 제거하세요. [Doze와 앱 대기](https://developer.android.com/training/monitoring-device-state/doze-standby?hl=ko)
 4. 실제 서버 전송과 저장을 기준으로 **데이터 보안** 및 **금융 기능** 양식을 작성하세요. 앱에서 계정 생성을 제공하거나 웹 가입으로 연결하는 경우 앱 안과 웹에 계정·관련 데이터 삭제 요청 경로도 준비합니다. [데이터 보안](https://support.google.com/googleplay/android-developer/answer/10787469?hl=ko) · [금융 기능 신고](https://support.google.com/googleplay/android-developer/answer/13849271?hl=ko) · [계정 삭제](https://support.google.com/googleplay/android-developer/answer/13327111?hl=ko)
 5. 스토어 설명·스크린샷에는 Play판의 앱 알림 기반 자동 입력과 수동 입력을 보여 주세요. **앱 액세스 권한**에는 가상 거래가 들어 있는 심사용 서버 주소·전용 API 토큰·연결 순서를 제공하세요. 콘텐츠 등급·대상 연령·광고 여부도 작성합니다. 2023년 11월 13일 이후 개설한 개인 개발자 계정은 테스터 12명 이상이 연속 14일 비공개 테스트에 참여한 뒤 프로덕션 액세스를 신청합니다. [심사 준비](https://support.google.com/googleplay/android-developer/answer/9859455?hl=ko) · [개인 계정 테스트 요건](https://support.google.com/googleplay/android-developer/answer/14151465?hl=ko)
@@ -196,5 +196,5 @@ adb -s emulator-5554 emu sms send 15447200 "신한카드(1234)승인 홍*동 12,
 adb -s emulator-5554 shell cmd notification post -t "카카오페이" test-tag "스타벅스 4,500원 결제 완료"
 ```
 
-Play판의 알림 접근은 `adb -s emulator-5554 shell cmd notification allow_listener com.rouddy.cashbook.relay.play/com.rouddy.cashbook.relay.source.NotificationCaptureService`로도 허용할 수 있습니다.
+앱에서 알림 이용에 동의한 뒤, Play판의 시스템 알림 접근은 `adb -s emulator-5554 shell cmd notification allow_listener com.rouddy.cashbook.relay.play/com.rouddy.cashbook.relay.source.NotificationCaptureService`로도 허용할 수 있습니다.
 문자 포함판의 알림 구성요소는 `com.rouddy.cashbook.relay/.source.NotificationCaptureService`이고, 문자 권한은 `adb -s emulator-5554 shell pm grant com.rouddy.cashbook.relay android.permission.RECEIVE_SMS`로 허용합니다(`READ_SMS`·`RECEIVE_MMS` 동일).

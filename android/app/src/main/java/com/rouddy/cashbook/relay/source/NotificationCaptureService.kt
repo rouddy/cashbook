@@ -29,7 +29,7 @@ class NotificationCaptureService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (sbn.packageName == packageName) return
+        if (!Graph.prefs.notificationConsent || sbn.packageName == packageName) return
         val notification = sbn.notification ?: return
         if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         if (sbn.isOngoing || !acceptsNotificationFrom(this, sbn.packageName)) return
@@ -64,6 +64,8 @@ object RecentNotifications {
     private const val LIMIT = 100
     private val _items = MutableStateFlow<List<IncomingMessage>>(emptyList())
     val items: StateFlow<List<IncomingMessage>> = _items.asStateFlow()
+
+    fun clear() { _items.value = emptyList() }
 
     fun add(message: IncomingMessage) {
         _items.update { list ->
