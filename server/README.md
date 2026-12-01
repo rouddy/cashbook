@@ -139,6 +139,64 @@ flowchart LR
 
 403 사유는 `ForbiddenReason`으로 요청 로컬 캐시에 남기고, `/api` catcher가 `{"ok": false, "error": "..."}`로 돌려줍니다.
 
+#### HTTPS에서 `curl`로 도구 호출하기
+
+아래 예제는 배포 서버의 MCP 주소를 사용합니다. 가계부의 **설정 → API 토큰**에서 토큰을 발급한 뒤, 아래 명령을 실행하는 터미널에서 입력합니다.
+
+```bash
+MCP_URL='https://cashbook.ster.pe.kr/api/mcp'
+printf '가계부 API 토큰: '
+read -rs CASHBOOK_MCP_TOKEN
+printf '\n'
+
+mcp_request() {
+  curl --silent --show-error --fail-with-body \
+    -H "Authorization: Bearer ${CASHBOOK_MCP_TOKEN}" \
+    -H 'Content-Type: application/json' \
+    -H 'Accept: application/json, text/event-stream' \
+    --data-binary "$1" --write-out '\n' "$MCP_URL"
+}
+```
+
+`tools/list`는 도구 목록과 입력 스키마(`result.tools[].inputSchema`)를 반환합니다. `get_context`로 다른 도구에 넘길 장부·카테고리·결제수단 ID를 확인할 수 있습니다.
+
+```bash
+mcp_request '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
+
+mcp_request '{"jsonrpc":"2.0","id":2,"method":"tools/call",
+  "params":{"name":"get_context","arguments":{}}}'
+```
+
+청구서 예제의 `paymentMethodId`는 `get_context` 응답의 `result.structuredContent.paymentMethods`에서 확인한 카드 ID로 바꿉니다. 결제일과 이용기간이 설정된 카드를 사용합니다. 청구서의 `month`를 생략하면 다음 결제 청구서를 조회합니다.
+
+```bash
+# 확정 거래 최신 10건과 합계
+mcp_request '{"jsonrpc":"2.0","id":3,"method":"tools/call",
+  "params":{"name":"search_transactions","arguments":{"status":"CONFIRMED","limit":10}}}'
+
+# 이번 달 요약과 최근 3개월 평균 비교
+mcp_request '{"jsonrpc":"2.0","id":4,"method":"tools/call",
+  "params":{"name":"get_monthly_summary","arguments":{"averageMonths":3}}}'
+
+# 오늘 기준 여유자금과 카드 결제 예정 금액
+mcp_request '{"jsonrpc":"2.0","id":5,"method":"tools/call",
+  "params":{"name":"get_available_funds","arguments":{}}}'
+
+# 이번 달 카드 실적과 혜택 (가족카드 포함)
+mcp_request '{"jsonrpc":"2.0","id":6,"method":"tools/call",
+  "params":{"name":"get_card_performance","arguments":{"includeFamily":true}}}'
+
+# 카드의 다음 결제 청구서
+mcp_request '{"jsonrpc":"2.0","id":7,"method":"tools/call",
+  "params":{"name":"get_card_statement","arguments":{"paymentMethodId":1}}}'
+
+# 활성 반복 거래 규칙과 다음 날짜
+mcp_request '{"jsonrpc":"2.0","id":8,"method":"tools/call",
+  "params":{"name":"list_recurring_rules","arguments":{"includeInactive":false}}}'
+```
+
+성공한 도구 호출 결과는 `result.structuredContent`에 담깁니다. `result.isError`가 `true`이면 `result.content[0].text`에서 실패 이유를 확인합니다.
+
 ### 백그라운드 작업
 
 예정 거래 생성은 `recurring::ensure_planned()` 하나로, `main.rs`에서 서버 시작 시·매시간(`tokio::spawn`)·`import`와 `generate-planned` 명령 뒤에 호출합니다.

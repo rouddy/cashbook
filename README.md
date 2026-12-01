@@ -105,7 +105,7 @@ tools/.venv/bin/python -I tools/verify_totals.py "import/raw/salary2020/월급�
 cd web && npm ci && npm run build
 cd ../server && cargo build --release
 # server 디렉터리에서 실행 (data/cashbook.db, ../web/dist 기준). Google 로그인 설정은 아래 '계정과 Google 로그인'
-CASHBOOK_GOOGLE_CLIENT_ID=... CASHBOOK_GOOGLE_CLIENT_SECRET=... CASHBOOK_PUBLIC_URL=https://cashbook.example.com \
+CASHBOOK_GOOGLE_CLIENT_ID=... CASHBOOK_GOOGLE_CLIENT_SECRET=... CASHBOOK_PUBLIC_URL=https://cashbook.ster.pe.kr \
 CASHBOOK_OWNER_EMAIL=me@gmail.com ROCKET_ADDRESS=0.0.0.0 ./target/release/cashbook
 ```
 
@@ -122,7 +122,7 @@ CASHBOOK_OWNER_EMAIL=me@gmail.com ROCKET_ADDRESS=0.0.0.0 ./target/release/cashbo
 |---|---|---|
 | `DATABASE_URL` | `sqlite://data/cashbook.db?mode=rwc` | SQLite 파일 (실행 위치 기준) 또는 MySQL `mysql://사용자:비밀번호@호스트:3306/DB` (비밀번호 특수문자는 URL 인코딩) |
 | `CASHBOOK_GOOGLE_CLIENT_ID`, `CASHBOOK_GOOGLE_CLIENT_SECRET` | (없음) | Google OAuth 클라이언트. 설정하면 Google 로그인과 API 토큰 인증을 요구 (없으면 로그인 없이 기본 계정, localhost 전용) |
-| `CASHBOOK_PUBLIC_URL` | (없음) | 사용자가 접속하는 주소 (예: `https://cashbook.example.com`). Google 로그인에 필요, 리디렉션 URI는 이 주소 + `/api/auth/google/callback`. MCP OAuth의 발급자·리소스 주소도 이 값 기준. https면 쿠키에 Secure |
+| `CASHBOOK_PUBLIC_URL` | (없음) | 사용자가 접속하는 주소 (예: `https://cashbook.ster.pe.kr`). Google 로그인에 필요, 리디렉션 URI는 이 주소 + `/api/auth/google/callback`. MCP OAuth의 발급자·리소스 주소도 이 값 기준. https면 쿠키에 Secure |
 | `CASHBOOK_OWNER_EMAIL` | (없음) | 이 Google 계정이 처음 로그인하면 기존 데이터(계정 id 1)를 넘겨받는다. 관리자이기도 하다 |
 | `CASHBOOK_ADMIN_EMAILS` | (없음) | 쉼표 구분. 모든 카드 상품을 고칠 수 있는 계정 |
 | `CASHBOOK_TZ` | `Asia/Seoul` | "오늘" 기준 시간대 |
@@ -130,7 +130,7 @@ CASHBOOK_OWNER_EMAIL=me@gmail.com ROCKET_ADDRESS=0.0.0.0 ./target/release/cashbo
 | `CASHBOOK_WEB_DIR` | `../web/dist` 또는 `web/dist` | React 빌드 위치 |
 | `CASHBOOK_SECRET_FILE` | `data/secret.key` | 세션 쿠키 키 (없으면 생성, `ROCKET_SECRET_KEY`가 우선) |
 | `CASHBOOK_SECURE_COOKIE` | (끔) | HTTPS 프록시 뒤에서 `1` (`CASHBOOK_PUBLIC_URL`이 https면 자동) |
-| `CASHBOOK_ALLOWED_ORIGINS` | (없음) | 브라우저 요청의 Origin이 Host와 다를 때 허용할 출처 (프록시가 Host를 바꾸는 경우, 예: `https://cash.example.com`) |
+| `CASHBOOK_ALLOWED_ORIGINS` | (없음) | 브라우저 요청의 Origin이 Host와 다를 때 허용할 출처 (프록시가 Host를 바꾸는 경우, 예: `https://cashbook.ster.pe.kr`) |
 | `CASHBOOK_ALLOWED_HOSTS` | (없음) | 로그인 없이 실행할 때 localhost 외에 허용할 Host 이름 |
 | `CASHBOOK_ALLOW_INSECURE` | (끔) | 로그인 없이 외부 주소로 여는 것을 허용 (권장하지 않음) |
 | `ROCKET_ADDRESS`, `ROCKET_PORT` | `127.0.0.1`, `8000` | `server/Rocket.toml` |
@@ -146,7 +146,7 @@ CASHBOOK_OWNER_EMAIL=me@gmail.com ROCKET_ADDRESS=0.0.0.0 ./target/release/cashbo
 
 Google OAuth 클라이언트 만들기:
 1. [Google Cloud 콘솔](https://console.cloud.google.com/) → API 및 서비스 → **OAuth 동의 화면**: 외부(External), 앱 이름·지원 이메일. 범위는 기본(`openid`·`email`·`profile`)만 씁니다. 게시 상태가 '테스트'이면 테스트 사용자로 추가한 계정만 로그인할 수 있으니 누구나 쓰게 하려면 '프로덕션'으로 게시합니다.
-2. **사용자 인증 정보** → 사용자 인증 정보 만들기 → OAuth 클라이언트 ID → 웹 애플리케이션 → 승인된 리디렉션 URI에 `CASHBOOK_PUBLIC_URL` + `/api/auth/google/callback`(예: `https://cashbook.example.com/api/auth/google/callback`)을 넣습니다. 로컬에서 시험하려면 `http://localhost:8000/api/auth/google/callback`도 넣고 `CASHBOOK_PUBLIC_URL=http://localhost:8000`으로 띄웁니다(Vite 개발 서버로 열면 `http://localhost:5173`).
+2. **사용자 인증 정보** → 사용자 인증 정보 만들기 → OAuth 클라이언트 ID → 웹 애플리케이션 → 승인된 리디렉션 URI에 `CASHBOOK_PUBLIC_URL` + `/api/auth/google/callback`(예: `https://cashbook.ster.pe.kr/api/auth/google/callback`)을 넣습니다. 로컬에서 시험하려면 `http://localhost:8000/api/auth/google/callback`도 넣고 `CASHBOOK_PUBLIC_URL=http://localhost:8000`으로 띄웁니다(Vite 개발 서버로 열면 `http://localhost:5173`).
 3. 클라이언트 ID·보안 비밀을 `CASHBOOK_GOOGLE_CLIENT_ID`·`CASHBOOK_GOOGLE_CLIENT_SECRET`에 넣습니다. 서버가 시작할 때 쓰는 리디렉션 URI를 출력합니다.
 
 보안 동작:
@@ -233,12 +233,12 @@ Google OAuth 클라이언트 만들기:
 
 ```bash
 # 카드 승인 문자 원문 그대로 (금액·가맹점·일시·할부·취소·카드사·끝자리를 서버가 해석)
-curl -X POST https://<서버>/api/ingest -H 'Authorization: Bearer cb_...' \
+curl -X POST https://cashbook.ster.pe.kr/api/ingest -H 'Authorization: Bearer cb_...' \
   -H 'Content-Type: text/plain' \
   --data-binary '[Web발신] 신한카드(1234)승인 홍*동 12,500원(일시불)10/23 12:34 스타벅스 누적1,234,567원'
 
 # JSON (한 건 또는 배열)
-curl -X POST https://<서버>/api/ingest -H 'Authorization: Bearer cb_...' \
+curl -X POST https://cashbook.ster.pe.kr/api/ingest -H 'Authorization: Bearer cb_...' \
   -H 'Content-Type: application/json' \
   -d '{"amount": 12500, "merchant": "스타벅스", "card": "MG+S", "date": "2026-10-23", "externalId": "pay-001"}'
 ```
@@ -274,7 +274,7 @@ GraphQL로도 같은 기능을 씁니다 (로그인 세션 또는 API 토큰): `
 
 ## AI 연결 (MCP)
 
-`POST /api/mcp` — AI 앱이 토큰에 연결된 계정의 가계부만 조회할 수 있는 MCP 서버(Streamable HTTP, 세션 없는 JSON-RPC).
+배포 서버의 MCP 주소는 `https://cashbook.ster.pe.kr/api/mcp`입니다. 전송 방식은 Streamable HTTP(`POST`, 세션 없는 JSON-RPC)이며, 인증한 계정의 가계부만 조회할 수 있습니다.
 
 | 도구 | 내용 |
 |---|---|
@@ -288,12 +288,30 @@ GraphQL로도 같은 기능을 씁니다 (로그인 세션 또는 API 토큰): `
 
 거래마다 `kind`를 붙입니다: 지출 카테고리의 − 금액은 **카드면 환불**, 현금·계좌이체 등 **카드가 아니면 정산**(남의 몫을 대신 내거나 회사 물건을 사고 돌려받은 돈)으로 봅니다. 계산은 둘 다 같아서(소비에서 빠짐, 카드면 실적도) 따로 저장하지 않고 결제수단으로 정합니다.
 
-연결:
-- **OpenAI Dots · ChatGPT**: 설정 → 플러그인 → 커스텀 MCP 서버 추가 → 주소 `https://<서버>/api/mcp`, 인증 OAuth. 이 앱들은 정적 토큰을 보내지 못하므로 서버가 OAuth 인가 서버 역할을 합니다 — 동적 클라이언트 등록(`/api/oauth/register`), 승인 화면(`/oauth/authorize`, 기존 Google 로그인 세션으로 계정 확인), 토큰(`/api/oauth/token`, PKCE S256 필수), 메타데이터(`/.well-known/oauth-protected-resource/api/mcp`, `/.well-known/oauth-authorization-server`). 액세스 토큰은 1시간, 리프레시 토큰은 쓸 때마다 바뀌고 90일 동안 쓰지 않으면 만료됩니다. OAuth 토큰은 `cashbook:read` 범위로 MCP에만 쓰고 GraphQL·자동 입력에는 못 씁니다. 연결은 설정 → AI 연결에서 끊습니다.
-- **Claude Code 등 헤더를 넣을 수 있는 클라이언트**는 설정 → API 토큰에서 발급한 토큰을 `Authorization: Bearer <토큰>` 또는 `X-Api-Key`로 보냅니다. `claude mcp add --transport http cashbook https://<서버>/api/mcp --header "Authorization: Bearer cb_..."`
-- **로컬 실행(Google 로그인 미설정)**에서도 `http://localhost:8000/api/mcp`에 연결할 때 API 토큰이 필요합니다. 설정 → API 토큰에서 발급할 수 있습니다.
+### OpenAI Dots · ChatGPT에서 연결하기
+
+1. 플러그인 화면에서 **커스텀 MCP 서버 추가**를 선택합니다. [ChatGPT 공식 연결 안내](https://developers.openai.com/plugins/deploy/connect-chatgpt#add-the-mcp-server)
+2. 이름을 `가계부`로 지정하고 서버 URL에 `https://cashbook.ster.pe.kr/api/mcp`를 입력합니다. 인증 방식은 **OAuth**를 선택합니다.
+3. 가계부 승인 화면이 열리면 조회할 가계부의 Google 계정으로 로그인하고 연결을 허용합니다.
+4. 새 대화에서 가계부 플러그인을 선택한 뒤 “이번 달 가계부를 요약해 줘”처럼 요청해 연결을 확인합니다.
+
+OAuth 연결은 가계부의 **설정 → AI 연결**에서 해제할 수 있습니다. 액세스 토큰은 1시간 동안 유효하고 리프레시 토큰은 사용할 때마다 교체되며 90일간 사용하지 않으면 만료됩니다. OAuth의 `cashbook:read` 범위는 MCP 조회에만 적용됩니다. 동적 클라이언트 등록, PKCE S256, 토큰 발급과 메타데이터 경로는 [서버의 MCP 설명](server/README.md#mcp-mcp)에 정리되어 있습니다.
 
 인가 코드는 서버 메모리에 5분만 두므로(replicas 1 전제) 승인 도중 서버가 재시작되면 다시 연결합니다.
+
+### Claude Code와 기타 HTTP 클라이언트에서 연결하기
+
+가계부의 **설정 → API 토큰**에서 토큰을 발급한 뒤 `cb_...`를 발급받은 값으로 바꿉니다.
+
+```bash
+claude mcp add --transport http cashbook https://cashbook.ster.pe.kr/api/mcp \
+  --header "Authorization: Bearer cb_..."
+claude mcp list
+```
+
+다른 클라이언트에서는 같은 URL을 Streamable HTTP 서버로 등록하고 `Authorization: Bearer <토큰>` 또는 `X-Api-Key: <토큰>` 헤더를 지정합니다. Google 로그인 없이 로컬에서 실행할 때도 `http://localhost:8000/api/mcp`에 API 토큰을 사용합니다.
+
+터미널에서 직접 확인하려면 [HTTPS `curl` 예제](server/README.md#https에서-curl로-도구-호출하기)에 따라 API 토큰을 입력하고 `tools/list`를 호출합니다.
 
 ## GraphQL API
 
