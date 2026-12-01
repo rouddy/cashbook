@@ -2,8 +2,7 @@
 //!
 //! 상태 없는 JSON-RPC: POST 한 번에 메시지 하나(또는 배열)를 받아 JSON으로 답한다. 서버가 먼저 보내는 알림이 없어
 //! SSE 스트림·세션은 쓰지 않고 GET·DELETE는 405. 도구는 조회 전용이다(`tools`).
-//! 인증은 `auth`: Google 로그인을 설정했으면 OAuth 액세스 토큰(OpenAI Dots·ChatGPT 플러그인 등) 또는 API 토큰,
-//! 설정하지 않은 로컬 실행이면 인증 없이 기존 데이터 계정.
+//! 인증은 계정별 API 토큰을 쓴다. Google 로그인 설정이 있으면 OAuth 액세스 토큰으로도 연결할 수 있다.
 
 pub mod auth;
 mod tools;
@@ -162,13 +161,20 @@ mod tests {
     use crate::config::AppConfig;
     use crate::{AppState, build_rocket};
 
-    /// 인증 없는 로컬 실행 (기존 데이터 계정 id 1)
-    async fn local() -> Client {
+    struct LocalMcp {
+        client: Client,
+        token: String,
+    }
+
+    async fn local() -> LocalMcp {
         let db = crate::db::connect_in_memory().await;
         let figment = rocket::figment::Figment::from(rocket::Config::debug_default())
             .merge(("secret_key", "2a".repeat(32)))
             .merge(("log_level", "off"));
-        Client::tracked(build_rocket(figment, AppState::new(AppConfig::for_tests(), db))).await.unwrap()
+        let client = Client::tracked(build_rocket(figment, AppState::new(AppConfig::for_tests(), db))).await.unwrap();
+        let data = graphql(&client, r#"mutation { createApiToken(name: "MCP") { token } }"#).await;
+        let token = data["createApiToken"]["token"].as_str().unwrap().to_string();
+        LocalMcp { client, token }
     }
 
     async fn graphql(c: &Client, query: &str) -> Value {
@@ -184,14 +190,22 @@ mod tests {
         v["data"].clone()
     }
 
-    async fn post(c: &Client, body: &str) -> (Status, Value) {
-        let res = c.post("/api/mcp").header(ContentType::JSON).header(Header::new("Host", "localhost")).body(body).dispatch().await;
+    async fn post(c: &LocalMcp, body: &str) -> (Status, Value) {
+        let res = c
+            .client
+            .post("/api/mcp")
+            .header(ContentType::JSON)
+            .header(Header::new("Host", "localhost"))
+            .header(Header::new("X-Api-Key", c.token.clone()))
+            .body(body)
+            .dispatch()
+            .await;
         let status = res.status();
         let text = res.into_string().await.unwrap_or_default();
         (status, if text.is_empty() { Value::Null } else { serde_json::from_str(&text).unwrap() })
     }
 
-    async fn rpc(c: &Client, method: &str, params: Value) -> Value {
+    async fn rpc(c: &LocalMcp, method: &str, params: Value) -> Value {
         let (status, v) = post(c, &json!({ "jsonrpc": "2.0", "id": 7, "method": method, "params": params }).to_string()).await;
         assert_eq!(status, Status::Ok, "{v}");
         assert_eq!(v["id"], 7);
@@ -199,7 +213,7 @@ mod tests {
     }
 
     /// 도구 결과 (isError, 내용)
-    async fn call(c: &Client, name: &str, args: Value) -> (bool, Value) {
+    async fn call(c: &LocalMcp, name: &str, args: Value) -> (bool, Value) {
         let v = rpc(c, "tools/call", json!({ "name": name, "arguments": args })).await;
         let r = &v["result"];
         let is_error = r["isError"].as_bool().unwrap();
@@ -252,49 +266,57 @@ mod tests {
 
         let (status, v) = post(&c, "{not json").await;
         assert_eq!((status, v["error"]["code"].clone()), (Status::BadRequest, json!(-32700)));
-        assert_eq!(c.get("/api/mcp").header(Header::new("Host", "localhost")).dispatch().await.status(), Status::MethodNotAllowed);
+        let client = &c.client;
+        assert_eq!(client.get("/api/mcp").header(Header::new("Host", "localhost")).dispatch().await.status(), Status::MethodNotAllowed);
 
-        // 인증 없는 로컬 실행은 localhost 주소로만, 다른 사이트의 브라우저 요청은 막는다
-        let res = c.post("/api/mcp").header(ContentType::JSON).header(Header::new("Host", "attacker.example")).body("{}").dispatch().await;
+        // 로컬에서도 API 토큰이 필요하고, 허용되지 않은 Host·Origin 요청은 토큰이 있어도 막는다
+        let request = || {
+            client.post("/api/mcp").header(ContentType::JSON).body(r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_context"}}"#)
+        };
+        let res = request().header(Header::new("Host", "localhost")).dispatch().await;
+        assert_eq!(res.status(), Status::Unauthorized);
+        assert_eq!(res.headers().get_one("WWW-Authenticate"), Some("Bearer"));
+        let res = request().header(Header::new("Host", "localhost")).header(Header::new("X-Api-Key", "cb_wrong")).dispatch().await;
+        assert_eq!(res.status(), Status::Unauthorized);
+        assert_eq!(res.headers().get_one("WWW-Authenticate"), Some("Bearer error=\"invalid_token\""));
+        let res = request().header(Header::new("Host", "attacker.example")).header(Header::new("X-Api-Key", c.token.clone())).dispatch().await;
         assert_eq!(res.status(), Status::Forbidden);
-        let res = c
-            .post("/api/mcp")
-            .header(ContentType::JSON)
+        let res = request()
             .header(Header::new("Host", "localhost"))
             .header(Header::new("Origin", "https://evil.example"))
-            .body("{}")
+            .header(Header::new("X-Api-Key", c.token.clone()))
             .dispatch()
             .await;
         assert_eq!(res.status(), Status::Forbidden);
-        // 인증이 꺼져 있으면 OAuth 메타데이터도 없다
-        assert_eq!(c.get("/.well-known/oauth-authorization-server").dispatch().await.status(), Status::NotFound);
+        assert_eq!(client.get("/.well-known/oauth-authorization-server").dispatch().await.status(), Status::NotFound);
     }
 
     #[tokio::test]
     async fn tools_read_account_data_with_names_and_kinds() {
         let c = local().await;
-        let d = graphql(&c, r#"mutation { createLedger(input: {name: "테스트"}) { id } }"#).await;
+        let client = &c.client;
+        let d = graphql(client, r#"mutation { createLedger(input: {name: "테스트"}) { id } }"#).await;
         let ledger = d["createLedger"]["id"].as_i64().unwrap();
-        let food = graphql(&c, &format!(r#"mutation {{ createCategory(input: {{ledgerId: {ledger}, name: "외식", monthlyBudget: 100000}}) {{ id }} }}"#)).await
+        let food = graphql(client, &format!(r#"mutation {{ createCategory(input: {{ledgerId: {ledger}, name: "외식", monthlyBudget: 100000}}) {{ id }} }}"#)).await
             ["createCategory"]["id"]
             .as_i64()
             .unwrap();
-        let salary = graphql(&c, &format!(r#"mutation {{ createCategory(input: {{ledgerId: {ledger}, name: "월급", kind: INCOME}}) {{ id }} }}"#)).await
+        let salary = graphql(client, &format!(r#"mutation {{ createCategory(input: {{ledgerId: {ledger}, name: "월급", kind: INCOME}}) {{ id }} }}"#)).await
             ["createCategory"]["id"]
             .as_i64()
             .unwrap();
         let card = graphql(
-            &c,
+            client,
             r#"mutation { createPaymentMethod(input: {name: "신한카드", kind: CREDIT_CARD, paymentDay: 15, closingDay: 31, closingMonthOffset: -1}) { id } }"#,
         )
         .await["createPaymentMethod"]["id"]
             .as_i64()
             .unwrap();
-        let cash = graphql(&c, r#"mutation { createPaymentMethod(input: {name: "현금", kind: CASH}) { id } }"#).await["createPaymentMethod"]["id"]
+        let cash = graphql(client, r#"mutation { createPaymentMethod(input: {name: "현금", kind: CASH}) { id } }"#).await["createPaymentMethod"]["id"]
             .as_i64()
             .unwrap();
         graphql(
-            &c,
+            client,
             &format!(
                 r#"mutation {{ createTransactions(inputs: [
                   {{ledgerId: {ledger}, date: "2026-11-03", amount: 30000, categoryId: {food}, paymentMethodId: {card}, description: "저녁"}},

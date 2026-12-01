@@ -10,7 +10,7 @@
 //! - 발급한 토큰은 `cashbook:read` 범위이고 MCP 주소에만 쓸 수 있다(`/api/graphql`·자동 입력에는 못 쓴다).
 //!
 //! 인가 코드는 메모리에 5분만 둔다 (서버 한 대 — replicas 1. 재시작되면 다시 승인).
-//! Google 로그인을 설정하지 않은 로컬 실행에서는 OAuth를 쓰지 않고 `/api/mcp`가 기존 데이터 계정(id 1)으로 동작한다.
+//! Google 로그인을 설정하지 않은 로컬 실행에서는 `/api/mcp`에 API 토큰으로 연결한다.
 
 use std::collections::HashMap;
 use std::convert::Infallible;
@@ -33,7 +33,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::AppState;
-use crate::auth::{SESSION_COOKIE, bearer_token, host_allowed_without_auth, origin_allowed, session_user, sha256_hex, verify_token};
+use crate::auth::{Auth, SESSION_COOKIE, bearer_token, host_allowed_without_auth, origin_allowed, session_user, sha256_hex};
 use crate::config::AppConfig;
 use crate::entity::{oauth_client, oauth_grant, user};
 use crate::graphql::CurrentUser;
@@ -711,7 +711,9 @@ pub enum McpCaller {
 impl McpCaller {
     /// 401에 붙이는 `WWW-Authenticate` (클라이언트가 여기서 OAuth 설정을 찾는다)
     pub fn challenge(config: &AppConfig, invalid_token: bool) -> String {
-        let base = issuer(config).unwrap_or_default();
+        let Some(base) = issuer(config) else {
+            return if invalid_token { "Bearer error=\"invalid_token\"" } else { "Bearer" }.into();
+        };
         let mut v = format!("Bearer resource_metadata=\"{}\", scope=\"{SCOPE}\"", resource_metadata_url(base));
         if invalid_token {
             v.push_str(", error=\"invalid_token\"");
@@ -720,15 +722,11 @@ impl McpCaller {
     }
 }
 
-async fn caller_for_token(state: &AppState, token: &str) -> Result<Option<CurrentUser>, DbErr> {
-    let config = &state.config;
-    let as_current = |u: &user::Model| CurrentUser { id: u.id, is_admin: config.is_admin_email(u.email.as_deref()) };
-    // 설정 화면에서 발급한 API 토큰(Claude Code 등 헤더를 직접 넣는 클라이언트)
-    if token.starts_with("cb_") {
-        let Some(t) = verify_token(&state.db, token).await? else { return Ok(None) };
-        return Ok(user::Entity::find_by_id(t.user_id).one(&state.db).await?.as_ref().map(as_current));
+async fn caller_for_token(state: &AppState, token: &str) -> Result<Option<Auth>, DbErr> {
+    if let Some(auth) = Auth::from_api_token(state, token).await? {
+        return Ok(Some(auth));
     }
-    let Some(base) = issuer(config) else { return Ok(None) };
+    let Some(base) = issuer(&state.config) else { return Ok(None) };
     let Some(grant) = oauth_grant::Entity::find().filter(oauth_grant::Column::AccessHash.eq(sha256_hex(token))).one(&state.db).await? else {
         return Ok(None);
     };
@@ -736,13 +734,13 @@ async fn caller_for_token(state: &AppState, token: &str) -> Result<Option<Curren
     if grant.access_expires_at < now || grant.resource != mcp_resource(base) || !grant.scope.split(' ').any(|s| s == SCOPE) {
         return Ok(None);
     }
-    let Some(u) = user::Entity::find_by_id(grant.user_id).one(&state.db).await? else { return Ok(None) };
+    let Some(auth) = Auth::for_user_id(state, grant.user_id).await? else { return Ok(None) };
     if grant.last_used_at.is_none_or(|at| now - at > Duration::minutes(1)) {
         let mut active: oauth_grant::ActiveModel = grant.into();
         active.last_used_at = Set(Some(now));
         active.update(&state.db).await?;
     }
-    Ok(Some(as_current(&u)))
+    Ok(Some(auth))
 }
 
 #[rocket::async_trait]
@@ -756,15 +754,12 @@ impl<'r> FromRequest<'r> for McpCaller {
         if !origin_allowed(&state.config, h.get_one("Origin"), host, h.get_one("X-Forwarded-Host")) {
             return Outcome::Success(McpCaller::Forbidden("다른 사이트에서 보낸 요청은 받지 않습니다 (CASHBOOK_ALLOWED_ORIGINS 참고)"));
         }
-        if !state.config.auth_enabled() {
-            if !host_allowed_without_auth(&state.config, host) {
-                return Outcome::Success(McpCaller::Forbidden("인증 없이 실행 중이라 localhost 주소로만 접속할 수 있습니다"));
-            }
-            return Outcome::Success(McpCaller::User(CurrentUser { id: user::LEGACY_USER_ID, is_admin: true }));
+        if !state.config.auth_enabled() && !host_allowed_without_auth(&state.config, host) {
+            return Outcome::Success(McpCaller::Forbidden("Google 로그인 설정 없이 실행 중이라 localhost 주소로만 접속할 수 있습니다"));
         }
         let Some(token) = bearer_token(req) else { return Outcome::Success(McpCaller::Unauthorized { invalid_token: false }) };
         Outcome::Success(match caller_for_token(state, token).await {
-            Ok(Some(u)) => McpCaller::User(u),
+            Ok(Some(auth)) => McpCaller::User(auth.current_user()),
             Ok(None) => McpCaller::Unauthorized { invalid_token: true },
             Err(e) => {
                 eprintln!("MCP 인증 확인 실패: {e}");
@@ -789,7 +784,7 @@ mod tests {
     use chrono::Utc;
     use rocket::http::{ContentType, Cookie, Header, Status};
     use rocket::local::asynchronous::{Client, LocalResponse};
-    use sea_orm::{ActiveModelTrait, Set};
+    use sea_orm::{ActiveModelTrait, DatabaseConnection, Set};
     use serde_json::{Value, json};
 
     use crate::auth::{SESSION_COOKIE, session_value};
@@ -831,6 +826,10 @@ mod tests {
             userinfo_url: "http://127.0.0.1:9/userinfo".into(),
         });
         config.public_url = Some(BASE.into());
+        test_client(config, db).await
+    }
+
+    async fn test_client(config: AppConfig, db: DatabaseConnection) -> Client {
         let figment = rocket::figment::Figment::from(rocket::Config::debug_default())
             .merge(("secret_key", "3b".repeat(32)))
             .merge(("log_level", "off"));
@@ -925,6 +924,7 @@ mod tests {
         let mut req = c
             .post("/api/mcp")
             .header(ContentType::JSON)
+            .header(Header::new("Host", "localhost"))
             .body(json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }).to_string());
         if let Some(t) = bearer {
             req = req.header(Header::new("Authorization", format!("Bearer {t}")));
@@ -938,6 +938,93 @@ mod tests {
         let (status, _, v) = mcp(c, Some(access), "tools/call", json!({ "name": "get_context" })).await;
         assert_eq!(status, Status::Ok, "{v}");
         v["result"]["structuredContent"]["ledgers"].as_array().unwrap().iter().map(|l| l["name"].as_str().unwrap().to_string()).collect()
+    }
+
+    #[tokio::test]
+    async fn api_tokens_are_shared_and_scope_mcp_to_their_owners() {
+        let c = client().await;
+        let local = test_client(AppConfig::for_tests(), c.rocket().state::<AppState>().unwrap().db.clone()).await;
+
+        let accounts = [(1, "하나 장부", 1100), (2, "둘 장부", 2200)];
+        let mut credentials = Vec::new();
+        for (uid, name, amount) in accounts {
+            let query = r#"mutation { createApiToken(name: "공용 키") { token apiToken { id } } }"#;
+            let res = c
+                .post("/api/graphql")
+                .header(ContentType::JSON)
+                .private_cookie(session(uid))
+                .body(json!({ "query": query }).to_string())
+                .dispatch()
+                .await;
+            assert_eq!(res.status(), Status::Ok);
+            let data = json_of(res).await;
+            let issued = &data["data"]["createApiToken"];
+            let key = issued["token"].as_str().unwrap();
+            let token_id = issued["apiToken"]["id"].as_i64().unwrap();
+
+            let api = |query: String| {
+                c.post("/api/graphql")
+                    .header(ContentType::JSON)
+                    .header(Header::new("Authorization", format!("Bearer {key}")))
+                    .body(json!({ "query": query }).to_string())
+            };
+            let res = api("{ ledgers { id name } }".into()).dispatch().await;
+            assert_eq!(res.status(), Status::Ok);
+            let data = json_of(res).await;
+            let ledgers = data["data"]["ledgers"].as_array().unwrap();
+            assert_eq!(ledgers.len(), 1);
+            assert_eq!(ledgers[0]["name"], name);
+            let ledger_id = ledgers[0]["id"].as_i64().unwrap();
+            credentials.push((key.to_owned(), token_id, ledger_id));
+
+            let query = format!(
+                r#"mutation {{ createTransaction(input: {{ledgerId: {ledger_id}, date: "2026-11-03", amount: {amount}, description: "{name} 거래"}}) {{ id }} }}"#
+            );
+            let data = json_of(api(query).dispatch().await).await;
+            assert!(data["data"]["createTransaction"]["id"].is_i64(), "{data}");
+        }
+
+        for (i, (_, name, amount)) in accounts.into_iter().enumerate() {
+            let key = &credentials[i].0;
+            assert_eq!(ledger_names(&c, key).await, [name]);
+            assert_eq!(ledger_names(&local, key).await, [name]);
+            for (ledger_id, expected, spending) in [
+                (None, json!([format!("{name} 거래")]), amount),
+                (Some(credentials[1 - i].2), json!([]), 0),
+            ] {
+                let params = json!({ "name": "search_transactions", "arguments": { "month": "2026-11", "ledgerId": ledger_id } });
+                let (status, _, response) = mcp(&c, Some(key), "tools/call", params).await;
+                assert_eq!(status, Status::Ok);
+                let result = &response["result"];
+                assert_eq!(result["isError"], false, "{result}");
+                let data = &result["structuredContent"];
+                let descriptions: Vec<&Value> = data["transactions"].as_array().unwrap().iter().map(|tx| &tx["description"]).collect();
+                assert_eq!(json!(descriptions), expected);
+                assert_eq!(data["totals"]["spending"], spending);
+            }
+        }
+
+        let (key, token_id, _) = &credentials[0];
+        let query = format!("mutation {{ deleteApiToken(id: {token_id}) }}");
+        let res = c
+            .post("/api/graphql")
+            .header(ContentType::JSON)
+            .private_cookie(session(1))
+            .body(json!({ "query": query }).to_string())
+            .dispatch()
+            .await;
+        assert_eq!(json_of(res).await["data"]["deleteApiToken"], true);
+        assert_eq!(mcp(&c, Some(key), "ping", json!({})).await.0, Status::Unauthorized);
+        assert_eq!(mcp(&local, Some(key), "ping", json!({})).await.0, Status::Unauthorized);
+        let res = c
+            .post("/api/graphql")
+            .header(ContentType::JSON)
+            .header(Header::new("Authorization", format!("Bearer {key}")))
+            .body(json!({ "query": "{ ledgers { id } }" }).to_string())
+            .dispatch()
+            .await;
+        assert_eq!(res.status(), Status::Unauthorized);
+        assert_eq!(ledger_names(&c, &credentials[1].0).await, ["둘 장부"]);
     }
 
     #[tokio::test]

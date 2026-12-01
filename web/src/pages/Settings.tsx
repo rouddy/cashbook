@@ -199,7 +199,7 @@ function ApiTokens() {
   return (
     <Panel
       title="API 토큰"
-      sub="휴대폰 자동화 앱·가계부 앱·스크립트가 쓰는 키. 이 계정의 자동 입력과 GraphQL(내역 읽기·쓰기)을 모두 쓸 수 있으니 기기·용도마다 따로 발급하고, 잃어버리거나 유출되면 바로 폐기하세요. 원문은 발급할 때 한 번만 보여줍니다."
+      sub="이 계정의 자동 입력, GraphQL(내역 읽기·쓰기), MCP(조회)에 쓸 수 있습니다. 기기·용도마다 따로 발급하고, 잃어버리거나 유출되면 바로 폐기하세요. 원문은 발급할 때 한 번만 보여줍니다."
       flush
     >
       {q.error ? (
@@ -285,18 +285,15 @@ function AiConnections({ authEnabled }: { authEnabled: boolean }) {
         <div>
           MCP 서버 주소: <code>{url}</code>
         </div>
-        {authEnabled ? (
-          <>
-            <div>
-              <b>OpenAI Dots · ChatGPT</b>: 설정 → 플러그인 → 커스텀 MCP 서버 추가에 위 주소를 넣고 인증은 OAuth로 둡니다. 가계부 승인 화면에서 허용하면 아래 목록에 나타납니다.
-            </div>
-            <div>
-              <b>Claude Code 등 헤더를 넣을 수 있는 클라이언트</b>: API 토큰을 <code>Authorization: Bearer cb_…</code>로 보내도 됩니다.
-            </div>
-          </>
-        ) : (
-          <div>지금은 로컬 실행이라 같은 컴퓨터의 클라이언트가 인증 없이 연결합니다. Dots·ChatGPT처럼 밖에서 붙는 앱은 Google 로그인을 설정한 외부 주소가 필요합니다.</div>
+        {authEnabled && (
+          <div>
+            <b>OpenAI Dots · ChatGPT</b>: 설정 → 플러그인 → 커스텀 MCP 서버 추가에 위 주소를 넣고 인증은 OAuth로 둡니다. 가계부 승인 화면에서 허용하면 아래 목록에 나타납니다.
+          </div>
         )}
+        <div>
+          <b>Claude Code 등 헤더를 넣을 수 있는 클라이언트</b>에서는 위 API 토큰에서 발급한 토큰을 <code>Authorization: Bearer cb_…</code>로 보내세요.
+          {!authEnabled && ' 로컬에서 연결할 때도 토큰이 필요합니다.'}
+        </div>
       </div>
       {authEnabled &&
         (q.error ? (

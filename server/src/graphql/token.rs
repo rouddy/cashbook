@@ -1,4 +1,4 @@
-//! API 토큰 발급/폐기(토큰은 자동 입력과 GraphQL을 모두 쓴다)와 MCP로 연결된 앱(OAuth 연결) 목록·끊기.
+//! API 토큰 발급/폐기와 MCP로 연결된 앱(OAuth 연결) 목록·끊기.
 
 use async_graphql::{Context, Object, Result, SimpleObject};
 use chrono::Utc;
@@ -37,7 +37,7 @@ pub struct TokenMutation;
 
 #[Object]
 impl TokenMutation {
-    /// 토큰 발급 (예: "아이폰 단축어", "가계부 앱"). 자동 입력과 GraphQL 전체를 쓸 수 있다.
+    /// 토큰 발급 (예: "아이폰 단축어", "가계부 앱"). 자동 입력, GraphQL 전체, MCP 조회에 쓸 수 있다.
     async fn create_api_token(&self, ctx: &Context<'_>, name: String) -> Result<CreatedApiToken> {
         let name = name.trim().to_string();
         if name.is_empty() {

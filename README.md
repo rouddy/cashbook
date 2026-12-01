@@ -154,7 +154,7 @@ Google OAuth 클라이언트 만들기:
 - 로그인 세션 쿠키는 계정 id를 담아 암호화·HttpOnly·SameSite=Strict, 30일 유지(재시작해도 유지).
 - 보호된 API(`/api/graphql`, `/api/ingest`)는 브라우저가 다른 사이트에서 보낸 요청(Origin이 Host와 다름)을 403으로 거부합니다. 자동화 앱처럼 Origin을 보내지 않는 요청은 영향이 없습니다. 프록시가 Host를 바꾸면 `X-Forwarded-Host`를 넘기거나 `CASHBOOK_ALLOWED_ORIGINS`를 설정하세요.
 - 로그인 없이(로컬) 실행할 때는 `localhost`/`127.0.0.1` 주소로 온 요청만 받습니다(DNS 리바인딩 방지).
-- API 토큰은 계정마다 발급하고 SHA-256 해시만 저장합니다. 그 계정의 자동 입력(`/api/ingest`)과 GraphQL 전체(내역 읽기·쓰기)를 모두 쓸 수 있습니다(권한 구분 없음). 기기·용도마다 따로 발급하고, 잃어버리거나 유출되면 설정에서 바로 폐기하세요.
+- API 토큰은 계정마다 발급하고 SHA-256 해시만 저장합니다. 같은 토큰으로 해당 계정의 자동 입력(`/api/ingest`), GraphQL(읽기·쓰기), MCP(조회)를 사용할 수 있습니다. 기기·용도마다 따로 발급하고, 잃어버리거나 유출되면 설정에서 바로 폐기하세요.
 
 ## 핵심 계산 규칙
 
@@ -274,7 +274,7 @@ GraphQL로도 같은 기능을 씁니다 (로그인 세션 또는 API 토큰): `
 
 ## AI 연결 (MCP)
 
-`POST /api/mcp` — AI 앱이 이 계정의 가계부를 **조회만** 하는 MCP 서버(Streamable HTTP, 세션 없는 JSON-RPC).
+`POST /api/mcp` — AI 앱이 토큰에 연결된 계정의 가계부만 조회할 수 있는 MCP 서버(Streamable HTTP, 세션 없는 JSON-RPC).
 
 | 도구 | 내용 |
 |---|---|
@@ -290,8 +290,8 @@ GraphQL로도 같은 기능을 씁니다 (로그인 세션 또는 API 토큰): `
 
 연결:
 - **OpenAI Dots · ChatGPT**: 설정 → 플러그인 → 커스텀 MCP 서버 추가 → 주소 `https://<서버>/api/mcp`, 인증 OAuth. 이 앱들은 정적 토큰을 보내지 못하므로 서버가 OAuth 인가 서버 역할을 합니다 — 동적 클라이언트 등록(`/api/oauth/register`), 승인 화면(`/oauth/authorize`, 기존 Google 로그인 세션으로 계정 확인), 토큰(`/api/oauth/token`, PKCE S256 필수), 메타데이터(`/.well-known/oauth-protected-resource/api/mcp`, `/.well-known/oauth-authorization-server`). 액세스 토큰은 1시간, 리프레시 토큰은 쓸 때마다 바뀌고 90일 동안 쓰지 않으면 만료됩니다. OAuth 토큰은 `cashbook:read` 범위로 MCP에만 쓰고 GraphQL·자동 입력에는 못 씁니다. 연결은 설정 → AI 연결에서 끊습니다.
-- **Claude Code 등 헤더를 넣을 수 있는 클라이언트**: API 토큰도 받습니다. `claude mcp add --transport http cashbook https://<서버>/api/mcp --header "Authorization: Bearer cb_..."`
-- **로컬 실행(Google 로그인 미설정)**: `http://localhost:8000/api/mcp`에 인증 없이 기본 계정으로 연결됩니다.
+- **Claude Code 등 헤더를 넣을 수 있는 클라이언트**는 설정 → API 토큰에서 발급한 토큰을 `Authorization: Bearer <토큰>` 또는 `X-Api-Key`로 보냅니다. `claude mcp add --transport http cashbook https://<서버>/api/mcp --header "Authorization: Bearer cb_..."`
+- **로컬 실행(Google 로그인 미설정)**에서도 `http://localhost:8000/api/mcp`에 연결할 때 API 토큰이 필요합니다. 설정 → API 토큰에서 발급할 수 있습니다.
 
 인가 코드는 서버 메모리에 5분만 두므로(replicas 1 전제) 승인 도중 서버가 재시작되면 다시 연결합니다.
 

@@ -70,7 +70,7 @@ server/
 flowchart LR
     Web["웹 (React SPA)"] -->|"POST /api/graphql"| Routes
     Auto["단축어·문자 전달 앱"] -->|"POST /api/ingest"| Routes
-    AI["AI 앱 (Dots·ChatGPT·Claude)"] -->|"POST /api/mcp<br/>OAuth"| Mcp
+    AI["AI 앱 (Dots·ChatGPT·Claude)"] -->|"POST /api/mcp<br/>API 토큰 또는 OAuth"| Mcp
     CLI["cashbook import<br/>generate-planned<br/>copy-db"] --> Domain
     Timer["시작 시·매시간<br/>(main.rs)"] --> Domain
 
@@ -133,7 +133,7 @@ flowchart LR
 
 - `POST /api/mcp`는 메시지 하나(또는 배열)를 받아 JSON으로 답하고, 알림만 오면 202. 서버가 먼저 보내는 것이 없어 SSE·세션은 쓰지 않습니다(GET·DELETE 405).
 - 도구는 조회 전용이고 모두 `readOnlyHint`. 각 도구는 고정된 GraphQL 문서를 요청 계정(`Lookup`·`CurrentUser`)으로 실행합니다. 거래 행은 `summary::tx_kind`로 지출/환불/정산/수입/이체를 붙입니다. 인자·입력 오류는 JSON-RPC 오류가 아니라 `isError: true` 도구 결과로 돌려 모델이 고쳐 부르게 합니다.
-- 인증(`McpCaller` 가드): Origin 검사 → 인증 없는 로컬이면 계정 1 → `cb_` API 토큰 → OAuth 액세스 토큰(`oauth_grants`, 만료·리소스·범위 확인). 실패하면 `401` + `WWW-Authenticate: Bearer resource_metadata="…/.well-known/oauth-protected-resource/api/mcp"`로 OAuth 설정을 알려 줍니다.
+- `McpCaller` 가드는 Origin과 로컬 Host를 검사한 뒤 `Auth::from_api_token`으로 API 토큰의 소유 계정을 확인합니다. Google 로그인 설정이 있으면 OAuth 액세스 토큰(`oauth_grants`, 만료·리소스·범위 확인)도 받습니다. 로컬에서도 토큰이 필요합니다. 인증 실패 시 `401`과 `WWW-Authenticate: Bearer`를 보내며, OAuth를 사용할 수 있으면 `resource_metadata` 주소도 포함합니다.
 - OAuth 흐름: `/.well-known/oauth-authorization-server` → `POST /api/oauth/register`(RFC 7591, `none`·`client_secret_basic`·`client_secret_post`, redirect는 https나 localhost) → `GET /oauth/authorize`(승인 화면, `/api/` 밖이라 Google 로그인의 `next`로 돌아올 수 있음) → `POST /oauth/authorize`(세션 쿠키로 계정 확인, 인가 코드는 `AppState.oauth_codes` 메모리에 5분) → `POST /api/oauth/token`(PKCE S256, 코드는 한 번만, 리프레시하면 액세스·리프레시를 둘 다 교체). 응답에 `iss`를 붙입니다(RFC 9207).
 - 승인한 연결이 없는 30일 넘은 클라이언트와 만료된 연결은 등록할 때 지우고, 클라이언트는 500개까지 받습니다.
 
