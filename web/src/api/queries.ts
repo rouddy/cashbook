@@ -65,8 +65,11 @@ export const FUNDS_QUERY = `query Funds {
 export const CARD_REPORT_FIELDS = `paymentMethodId month spending plannedSpending transactionCount performance projectedPerformance
   previousPerformance performanceSteps target remainingToTarget currentLimit achievedTier { minSpending benefitLimit }
   nextTier { minSpending benefitLimit } remainingToNextTier benefitTotal discountTotal pointTotal mileageTotal
-  limitUsed benefitRemaining
-  benefits { cardBenefitId name kind rate monthlyCap sharesCardLimit stackable spending count raw amount remaining spendToMax }
+  limitUsed benefitRemaining remainingBenefits { kind amount }
+  projectedBenefitTotal projectedDiscountTotal projectedPointTotal projectedMileageTotal projectedLimitUsed projectedBenefitRemaining
+  projectedRemainingBenefits { kind amount }
+  benefits { cardBenefitId name kind rate monthlyCap sharesCardLimit stackable spending count raw amount remaining spendToMax
+    plannedSpending plannedCount projectedAmount projectedRemaining projectedSpendToMax }
   transactionBenefits { transactionId kind amount }`
 
 /** 가족카드는 실적을 본인 카드 리포트에 합치므로 `includeFamily`일 때만 따로 온다 (이용금액은 카드별) */
@@ -182,6 +185,8 @@ export const CREATE_TOKEN = `mutation CreateToken($name: String!) {
   createApiToken(name: $name) { token apiToken { id name tokenPrefix createdAt lastUsedAt } }
 }`
 export const DELETE_TOKEN = `mutation DeleteToken($id: Int!) { deleteApiToken(id: $id) }`
+export const CONNECTED_APPS_QUERY = `query ConnectedApps { connectedApps { id clientName scope createdAt lastUsedAt refreshExpiresAt } }`
+export const REVOKE_CONNECTED_APP = `mutation RevokeConnectedApp($id: Int!) { revokeConnectedApp(id: $id) }`
 
 export const INGEST = `mutation Ingest($input: IngestInput!) {
   ingestTransaction(input: $input) { created duplicate matchedPlanned warnings transaction { ${TX_FIELDS} } }

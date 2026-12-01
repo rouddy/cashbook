@@ -1,5 +1,5 @@
 //! 인증: Google 로그인 세션(암호화 쿠키, `oauth`)과 API 토큰(Bearer). 둘 다 계정 하나를 가리키고,
-//! 토큰은 자동 입력과 GraphQL을 모두 쓴다.
+//! 토큰은 자동 입력·GraphQL·MCP에 쓴다.
 //!
 //! Google 로그인을 설정하지 않으면 인증을 끄고 기존 데이터 계정(id 1)으로 동작한다 (로컬 전용 실행).
 //! 이때는 루프백 주소로만 띄우도록 main에서 막는다.
@@ -8,7 +8,7 @@ use chrono::Utc;
 use rand::{Rng, distr::Alphanumeric};
 use rocket::http::Status;
 use rocket::request::{FromRequest, Outcome, Request};
-use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, DbErr, EntityTrait, QueryFilter, Set};
+use sea_orm::{ActiveModelTrait, ColumnTrait, DbErr, EntityTrait, QueryFilter, Set};
 use sha2::{Digest, Sha256};
 
 use crate::AppState;
@@ -26,23 +26,6 @@ pub fn sha256_hex(s: &str) -> String {
 pub fn generate_token() -> String {
     let body: String = rand::rng().sample_iter(&Alphanumeric).take(40).map(char::from).collect();
     format!("cb_{body}")
-}
-
-pub async fn verify_token<C: ConnectionTrait>(db: &C, token: &str) -> Result<Option<api_token::Model>, DbErr> {
-    let Some(found) = api_token::Entity::find()
-        .filter(api_token::Column::TokenHash.eq(sha256_hex(token)))
-        .one(db)
-        .await?
-    else {
-        return Ok(None);
-    };
-    let now = Utc::now();
-    if found.last_used_at.is_none_or(|at| now - at > chrono::Duration::minutes(1)) {
-        let mut active: api_token::ActiveModel = found.clone().into();
-        active.last_used_at = Set(Some(now));
-        active.update(db).await?;
-    }
-    Ok(Some(found))
 }
 
 /// 세션 쿠키 값: 계정 id와 로그인 시각. 쿠키는 Rocket 비밀 키로 암호화·서명돼 바꿀 수 없다.
@@ -70,8 +53,24 @@ pub struct Auth {
 }
 
 impl Auth {
-    pub fn of(config: &AppConfig, user: &user::Model) -> Self {
-        Self { user_id: user.id, is_admin: config.is_admin_email(user.email.as_deref()) }
+    pub(crate) async fn for_user_id(state: &AppState, id: i32) -> Result<Option<Self>, DbErr> {
+        let found = user::Entity::find_by_id(id).one(&state.db).await?;
+        Ok(found.map(|u| Self { user_id: u.id, is_admin: state.config.is_admin_email(u.email.as_deref()) }))
+    }
+
+    pub(crate) async fn from_api_token(state: &AppState, token: &str) -> Result<Option<Self>, DbErr> {
+        let db = &state.db;
+        let Some(found) = api_token::Entity::find().filter(api_token::Column::TokenHash.eq(sha256_hex(token))).one(db).await? else {
+            return Ok(None);
+        };
+        let Some(auth) = Self::for_user_id(state, found.user_id).await? else { return Ok(None) };
+        let now = Utc::now();
+        if found.last_used_at.is_none_or(|at| now - at > chrono::Duration::minutes(1)) {
+            let mut active: api_token::ActiveModel = found.into();
+            active.last_used_at = Set(Some(now));
+            active.update(db).await?;
+        }
+        Ok(Some(auth))
     }
 
     pub fn current_user(&self) -> crate::graphql::CurrentUser {
@@ -87,7 +86,7 @@ fn forbid<T>(req: &Request<'_>, reason: &'static str) -> Outcome<T, &'static str
     Outcome::Error((Status::Forbidden, reason))
 }
 
-fn bearer_token<'a>(req: &'a Request<'_>) -> Option<&'a str> {
+pub(crate) fn bearer_token<'a>(req: &'a Request<'_>) -> Option<&'a str> {
     req.headers()
         .get_one("Authorization")
         .and_then(|h| h.strip_prefix("Bearer ").or_else(|| h.strip_prefix("bearer ")))
@@ -154,23 +153,21 @@ impl<'r> FromRequest<'r> for Auth {
             }
             return Outcome::Success(Auth { user_id: user::LEGACY_USER_ID, is_admin: true });
         }
-        let user_id = if let Some(token) = bearer_token(req) {
-            match verify_token(&state.db, token).await {
-                Ok(Some(t)) => Some(t.user_id),
-                Ok(None) => return Outcome::Error((Status::Unauthorized, "invalid api token")),
-                Err(_) => return Outcome::Error((Status::InternalServerError, "database error")),
-            }
-        } else {
-            req.cookies().get_private(SESSION_COOKIE).and_then(|c| session_user(c.value()))
-        };
-        if let Some(id) = user_id {
-            match user::Entity::find_by_id(id).one(&state.db).await {
-                Ok(Some(u)) => return Outcome::Success(Auth::of(&state.config, &u)),
-                Ok(None) => {}
-                Err(_) => return Outcome::Error((Status::InternalServerError, "database error")),
-            }
+        if let Some(token) = bearer_token(req) {
+            return match Self::from_api_token(state, token).await {
+                Ok(Some(auth)) => Outcome::Success(auth),
+                Ok(None) => Outcome::Error((Status::Unauthorized, "invalid api token")),
+                Err(_) => Outcome::Error((Status::InternalServerError, "database error")),
+            };
         }
-        Outcome::Error((Status::Unauthorized, "login required"))
+        let Some(id) = req.cookies().get_private(SESSION_COOKIE).and_then(|c| session_user(c.value())) else {
+            return Outcome::Error((Status::Unauthorized, "login required"));
+        };
+        match Self::for_user_id(state, id).await {
+            Ok(Some(auth)) => Outcome::Success(auth),
+            Ok(None) => Outcome::Error((Status::Unauthorized, "login required")),
+            Err(_) => Outcome::Error((Status::InternalServerError, "database error")),
+        }
     }
 }
 

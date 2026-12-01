@@ -24,6 +24,10 @@ server/
     ├── auth.rs             계정 세션·API 토큰, Auth 가드(계정 id·관리자), Origin·Host 검사
     ├── oauth.rs            Google 로그인: Authorization Code + PKCE, 코드 교환·userinfo
     ├── routes.rs           REST 라우트(세션·Google 로그인·자동 입력), /api 오류 catcher(JSON), SPA 서빙
+    ├── mcp/
+    │   ├── mod.rs          MCP 서버 /api/mcp: 세션 없는 JSON-RPC(initialize·ping·tools/list·tools/call)
+    │   ├── tools.rs        조회 도구 7개 — 요청 계정의 GraphQL을 실행해 이름·kind를 붙여 돌려준다
+    │   └── auth.rs         MCP 클라이언트용 OAuth 2.1 인가 서버(동적 등록·승인 화면·토큰·메타데이터)와 /api/mcp 인증
     ├── db/
     │   ├── mod.rs          연결 + 마이그레이션 자동 적용, SQLite·MySQL 차이를 감추는 SQL 조각(sql), 테스트용 인메모리 DB
     │   ├── migration.rs    손으로 쓴 마이그레이션
@@ -66,12 +70,14 @@ server/
 flowchart LR
     Web["웹 (React SPA)"] -->|"POST /api/graphql"| Routes
     Auto["단축어·문자 전달 앱"] -->|"POST /api/ingest"| Routes
+    AI["AI 앱 (Dots·ChatGPT·Claude)"] -->|"POST /api/mcp<br/>API 토큰 또는 OAuth"| Mcp
     CLI["cashbook import<br/>generate-planned<br/>copy-db"] --> Domain
     Timer["시작 시·매시간<br/>(main.rs)"] --> Domain
 
     subgraph server
         Routes["routes.rs<br/>auth.rs 가드"] --> GraphQL["graphql/<br/>Query·Mutation·Lookup"]
         Routes -->|ingest| Domain
+        Mcp["mcp/<br/>도구·OAuth"] -->|"계정 범위 GraphQL"| GraphQL
         GraphQL --> Domain["domain/"]
         GraphQL --> Entity
         Domain --> Entity["entity/<br/>(SeaORM)"]
@@ -123,7 +129,73 @@ flowchart LR
 
 시험은 `routes.rs`의 가짜 Google 서버(토큰·userinfo를 흉내 내는 TCP 서버)로 전체 흐름을 돌립니다.
 
+### MCP (`mcp/`)
+
+- `POST /api/mcp`는 메시지 하나(또는 배열)를 받아 JSON으로 답하고, 알림만 오면 202. 서버가 먼저 보내는 것이 없어 SSE·세션은 쓰지 않습니다(GET·DELETE 405).
+- 도구는 조회 전용이고 모두 `readOnlyHint`. 각 도구는 고정된 GraphQL 문서를 요청 계정(`Lookup`·`CurrentUser`)으로 실행합니다. 거래 행은 `summary::tx_kind`로 지출/환불/정산/수입/이체를 붙입니다. 인자·입력 오류는 JSON-RPC 오류가 아니라 `isError: true` 도구 결과로 돌려 모델이 고쳐 부르게 합니다.
+- `McpCaller` 가드는 Origin과 로컬 Host를 검사한 뒤 `Auth::from_api_token`으로 API 토큰의 소유 계정을 확인합니다. Google 로그인 설정이 있으면 OAuth 액세스 토큰(`oauth_grants`, 만료·리소스·범위 확인)도 받습니다. 로컬에서도 토큰이 필요합니다. 인증 실패 시 `401`과 `WWW-Authenticate: Bearer`를 보내며, OAuth를 사용할 수 있으면 `resource_metadata` 주소도 포함합니다.
+- OAuth 흐름: `/.well-known/oauth-authorization-server` → `POST /api/oauth/register`(RFC 7591, `none`·`client_secret_basic`·`client_secret_post`, redirect는 https나 localhost) → `GET /oauth/authorize`(승인 화면, `/api/` 밖이라 Google 로그인의 `next`로 돌아올 수 있음) → `POST /oauth/authorize`(세션 쿠키로 계정 확인, 인가 코드는 `AppState.oauth_codes` 메모리에 5분) → `POST /api/oauth/token`(PKCE S256, 코드는 한 번만, 리프레시하면 액세스·리프레시를 둘 다 교체). 응답에 `iss`를 붙입니다(RFC 9207).
+- 승인한 연결이 없는 30일 넘은 클라이언트와 만료된 연결은 등록할 때 지우고, 클라이언트는 500개까지 받습니다.
+
 403 사유는 `ForbiddenReason`으로 요청 로컬 캐시에 남기고, `/api` catcher가 `{"ok": false, "error": "..."}`로 돌려줍니다.
+
+#### HTTPS에서 `curl`로 도구 호출하기
+
+아래 예제는 배포 서버의 MCP 주소를 사용합니다. 가계부의 **설정 → API 토큰**에서 토큰을 발급한 뒤, 아래 명령을 실행하는 터미널에서 입력합니다.
+
+```bash
+MCP_URL='https://cashbook.ster.pe.kr/api/mcp'
+printf '가계부 API 토큰: '
+read -rs CASHBOOK_MCP_TOKEN
+printf '\n'
+
+mcp_request() {
+  curl --silent --show-error --fail-with-body \
+    -H "Authorization: Bearer ${CASHBOOK_MCP_TOKEN}" \
+    -H 'Content-Type: application/json' \
+    -H 'Accept: application/json, text/event-stream' \
+    --data-binary "$1" --write-out '\n' "$MCP_URL"
+}
+```
+
+`tools/list`는 도구 목록과 입력 스키마(`result.tools[].inputSchema`)를 반환합니다. `get_context`로 다른 도구에 넘길 장부·카테고리·결제수단 ID를 확인할 수 있습니다.
+
+```bash
+mcp_request '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
+
+mcp_request '{"jsonrpc":"2.0","id":2,"method":"tools/call",
+  "params":{"name":"get_context","arguments":{}}}'
+```
+
+청구서 예제의 `paymentMethodId`는 `get_context` 응답의 `result.structuredContent.paymentMethods`에서 확인한 카드 ID로 바꿉니다. 결제일과 이용기간이 설정된 카드를 사용합니다. 청구서의 `month`를 생략하면 다음 결제 청구서를 조회합니다.
+
+```bash
+# 확정 거래 최신 10건과 합계
+mcp_request '{"jsonrpc":"2.0","id":3,"method":"tools/call",
+  "params":{"name":"search_transactions","arguments":{"status":"CONFIRMED","limit":10}}}'
+
+# 이번 달 요약과 최근 3개월 평균 비교
+mcp_request '{"jsonrpc":"2.0","id":4,"method":"tools/call",
+  "params":{"name":"get_monthly_summary","arguments":{"averageMonths":3}}}'
+
+# 오늘 기준 여유자금과 카드 결제 예정 금액
+mcp_request '{"jsonrpc":"2.0","id":5,"method":"tools/call",
+  "params":{"name":"get_available_funds","arguments":{}}}'
+
+# 이번 달 카드 실적과 혜택 (가족카드 포함)
+mcp_request '{"jsonrpc":"2.0","id":6,"method":"tools/call",
+  "params":{"name":"get_card_performance","arguments":{"includeFamily":true}}}'
+
+# 카드의 다음 결제 청구서
+mcp_request '{"jsonrpc":"2.0","id":7,"method":"tools/call",
+  "params":{"name":"get_card_statement","arguments":{"paymentMethodId":1}}}'
+
+# 활성 반복 거래 규칙과 다음 날짜
+mcp_request '{"jsonrpc":"2.0","id":8,"method":"tools/call",
+  "params":{"name":"list_recurring_rules","arguments":{"includeInactive":false}}}'
+```
+
+성공한 도구 호출 결과는 `result.structuredContent`에 담깁니다. `result.isError`가 `true`이면 `result.content[0].text`에서 실패 이유를 확인합니다.
 
 ### 백그라운드 작업
 

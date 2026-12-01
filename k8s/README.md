@@ -208,7 +208,7 @@ server {
 }
 ```
 
-밖에서 확인: `curl -I http://cashbook.ster.pe.kr` 응답이 Traefik(앱 배포 후 `301 → https://...`)이어야 합니다.
+밖에서 확인: `curl -I http://cashbook.ster.pe.kr` 응답이 Traefik(앱 배포 후 `301 → https://cashbook.ster.pe.kr/`)이어야 합니다.
 nginx 1.24 "Local Services" 페이지가 나오면 아직 80이 클러스터로 오지 않는 것입니다.
 
 ### 4-2. cert-manager와 ClusterIssuer (클러스터에 한 번)
