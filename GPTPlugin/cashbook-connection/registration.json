@@ -1,0 +1,13 @@
+{
+  "displayName": "Cashbook 연결",
+  "description": "Cashbook 카드 실적과 혜택 조회를 위한 읽기 전용 연결",
+  "serverUrl": "https://cashbook.ster.pe.kr/api/mcp",
+  "transport": "streamable-http",
+  "authentication": {
+    "type": "oauth",
+    "clientRegistration": "dcr",
+    "requiredScopes": [
+      "cashbook:read"
+    ]
+  }
+}

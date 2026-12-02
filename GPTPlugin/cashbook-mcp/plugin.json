@@ -1,0 +1,24 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "author": {
+    "name": "Rouddy Yoo"
+  },
+  "description": "기존 Cashbook MCP 서버에 연결해 서버가 제공하는 기능을 대화에서 사용합니다.",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "category": "Finance",
+        "composerIcon": "./assets/cashbook.svg",
+        "defaultPrompt": "Cashbook에서 사용할 수 있는 기능을 알려줘.",
+        "developerName": "Rouddy Yoo",
+        "displayName": "Cashbook MCP",
+        "logo": "./assets/cashbook.svg",
+        "longDescription": "Cashbook에 Google 계정으로 연결해 전월 카드 실적, 이번 달 남은 혜택, 다음 달 혜택 구간까지 필요한 실적을 조회합니다.",
+        "shortDescription": "Cashbook 서버 연결"
+      },
+      "apps": "./.app.json"
+    }
+  },
+  "name": "cashbook-mcp",
+  "version": "0.2.1"
+}

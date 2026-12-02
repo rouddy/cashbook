@@ -1,0 +1,18 @@
+{
+  "apps": "./.app.json",
+  "author": {
+    "name": "App developer"
+  },
+  "description": "Cashbook 카드 실적과 혜택 조회를 위한 읽기 전용 연결",
+  "interface": {
+    "capabilities": [],
+    "category": "Other",
+    "defaultPrompt": null,
+    "developerName": "App developer",
+    "displayName": "Cashbook 연결",
+    "longDescription": "Cashbook 카드 실적과 혜택 조회를 위한 읽기 전용 연결",
+    "shortDescription": "Cashbook 카드 실적과 혜택 조회를 위한 읽기 전용 연결"
+  },
+  "name": "cashbook-connection",
+  "version": "1.0.0"
+}
