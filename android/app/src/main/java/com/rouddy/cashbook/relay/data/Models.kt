@@ -1,7 +1,12 @@
 package com.rouddy.cashbook.relay.data
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.util.UUID
+
+internal const val CASHBOOK_SERVER_URL = "https://cashbook.ster.pe.kr"
 
 @Serializable
 enum class SourceType { SMS, NOTIFICATION }
@@ -63,12 +68,15 @@ data class CardMapping(
 
 @Serializable
 data class Settings(
-    /** 가계부 서버 주소 (예: https://cash.example.com) */
-    val serverUrl: String = "",
     /** 가계부 설정 화면에서 발급한 API 토큰 (cb_...) */
     val token: String = "",
     /** 전체 자동 업로드 스위치 */
     val enabled: Boolean = true,
+    /** 기존 설정에서 토큰이 발급된 서버를 확인할 때만 읽는다. */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("serverUrl")
+    internal val legacyServerUrl: String? = null,
 )
 
 @Serializable

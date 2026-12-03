@@ -90,7 +90,7 @@ class BookApiTest {
             )
         }
         assertEquals("내용을 입력하세요", e.message)
-        assertFalse(e.fixInSettings)
+        assertFalse(e.needsToken)
     }
 
     @Test
@@ -102,8 +102,11 @@ class BookApiTest {
                 RefData.serializer(),
             )
         }
-        assertTrue(e.fixInSettings)
-        expectError(BookException.Kind.SETTINGS) { BookApi.interpret(CashbookApi.classify(401, "{}"), RefData.serializer()) }
+        assertFalse(e.needsToken)
+        val unauthorized = expectError(BookException.Kind.AUTHENTICATION) {
+            BookApi.interpret(CashbookApi.classify(401, "{}"), RefData.serializer())
+        }
+        assertTrue(unauthorized.needsToken)
         expectError(BookException.Kind.NETWORK) { BookApi.interpret(Outcome.Retry("연결 실패"), RefData.serializer()) }
         expectError(BookException.Kind.SERVER) { BookApi.interpret(ok("""{"data":{"ledgers":"x"}}"""), RefData.serializer()) }
     }

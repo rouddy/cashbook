@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.rouddy.cashbook.relay.Graph
 import com.rouddy.cashbook.relay.data.AppConfig
+import com.rouddy.cashbook.relay.data.CASHBOOK_SERVER_URL
 import com.rouddy.cashbook.relay.data.SourceType
 import com.rouddy.cashbook.relay.smsCapture
 import com.rouddy.cashbook.relay.source.RecentNotifications
@@ -89,7 +90,7 @@ fun PermissionsPane(contentPadding: PaddingValues, config: AppConfig?) {
             text = {
                 Text("가계부 자동 입력은 앱을 닫아도 다른 앱의 알림 제목과 본문을 읽습니다. " +
                     "규칙을 만들 때 샘플로 고를 수 있도록 최근 알림 최대 100개를 기기 메모리에 보관합니다. " +
-                    "자동 업로드를 켜면 규칙에 맞는 알림 원문과 금액·가맹점 등 거래 정보를 설정한 가계부 서버로 보냅니다. " +
+                    "자동 업로드를 켜면 규칙에 맞는 알림 원문과 금액·가맹점 등 거래 정보를 가계부 서버($CASHBOOK_SERVER_URL)로 보냅니다. " +
                     "거절해도 대시보드와 수동 입력은 사용할 수 있습니다.")
             },
             confirmButton = {

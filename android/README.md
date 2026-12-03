@@ -14,7 +14,7 @@
 | `play` (기본) | `com.rouddy.cashbook.relay.play` | 앱 알림. 기본 문자 앱과 SMS 배달 수신기를 등록한 앱은 알림 선택·수집 대상에서 제외 |
 | `withSms` (직접 배포) | `com.rouddy.cashbook.relay` | 앱 알림, SMS·MMS 수신, 받은 문자에서 번호·샘플 선택 |
 
-문자 포함판은 기존 APK와 앱 ID가 같아 같은 키로 서명하면 업데이트할 수 있습니다. 두 판은 함께 설치할 수 있고 서버 설정·규칙·기기 내 기록은 따로 저장합니다.
+문자 포함판은 기존 APK와 앱 ID가 같아 같은 키로 서명하면 업데이트할 수 있습니다. 두 판은 함께 설치할 수 있고 API 토큰·규칙·기기 내 기록은 따로 저장합니다.
 
 ```bash
 cd android
@@ -36,10 +36,10 @@ CircleCI의 `android-apk` 작업은 설정한 키로 서명한 Play AAB(`bundle/
 
 1. Play Console에서 Play판 앱 ID를 확인하고 Play 앱 서명을 설정합니다. 업로드 키로 서명한 `app-play-release.aab`를 내부 테스트 트랙에 올리세요. 다음 번들부터는 `android/app/build.gradle.kts`의 `versionCode`를 이전 업로드보다 높입니다. [앱 서명](https://developer.android.com/studio/publish/app-signing?hl=ko) · [출시 준비](https://support.google.com/googleplay/android-developer/answer/9859348?hl=ko)
 2. 설정 → 권한 → **알림 사용**에서 사용자가 안내에 동의한 뒤 시스템 알림 접근을 켭니다. 두 조건이 갖춰져야 제목·본문을 읽습니다. **동의 철회**는 새 알림 수집을 중지하고 메모리의 최근 샘플을 비웁니다. 대시보드·수동 입력은 동의 없이 사용할 수 있습니다. [고지와 동의](https://support.google.com/googleplay/android-developer/answer/11150561?hl=ko)
-   개인정보처리방침은 설정 → 서버에서 열 수 있습니다. Play Console에 등록할 URL은 `https://cashbook.ster.pe.kr/privacy.html`입니다. 원본은 `web/public/privacy.html`이고 웹 배포 후 로그인하지 않은 브라우저에서 같은 주소를 확인합니다.
+   개인정보처리방침은 설정 → API 토큰에서 열 수 있습니다. Play Console에 등록할 URL은 `https://cashbook.ster.pe.kr/privacy.html`입니다. 원본은 `web/public/privacy.html`이고 웹 배포 후 로그인하지 않은 브라우저에서 같은 주소를 확인합니다.
 3. 현재 권한 화면은 배터리 최적화 예외를 직접 요청합니다. Play판은 WorkManager 재시도와 일반 배터리 설정으로 충분한지 먼저 시험하고, 충분하면 직접 요청 권한과 동작을 제거하세요. [Doze와 앱 대기](https://developer.android.com/training/monitoring-device-state/doze-standby?hl=ko)
 4. 실제 서버 전송과 저장을 기준으로 **데이터 보안** 및 **금융 기능** 양식을 작성하세요. 앱에서 계정 생성을 제공하거나 웹 가입으로 연결하는 경우 앱 안과 웹에 계정·관련 데이터 삭제 요청 경로도 준비합니다. [데이터 보안](https://support.google.com/googleplay/android-developer/answer/10787469?hl=ko) · [금융 기능 신고](https://support.google.com/googleplay/android-developer/answer/13849271?hl=ko) · [계정 삭제](https://support.google.com/googleplay/android-developer/answer/13327111?hl=ko)
-5. 스토어 설명·스크린샷에는 Play판의 앱 알림 기반 자동 입력과 수동 입력을 보여 주세요. **앱 액세스 권한**에는 가상 거래가 들어 있는 심사용 서버 주소·전용 API 토큰·연결 순서를 제공하세요. 콘텐츠 등급·대상 연령·광고 여부도 작성합니다. 2023년 11월 13일 이후 개설한 개인 개발자 계정은 테스터 12명 이상이 연속 14일 비공개 테스트에 참여한 뒤 프로덕션 액세스를 신청합니다. [심사 준비](https://support.google.com/googleplay/android-developer/answer/9859455?hl=ko) · [개인 계정 테스트 요건](https://support.google.com/googleplay/android-developer/answer/14151465?hl=ko)
+5. 스토어 설명·스크린샷에는 Play판의 앱 알림 기반 자동 입력과 수동 입력을 보여 주세요. **앱 액세스 권한**에는 가상 거래가 들어 있는 심사용 계정의 API 토큰과 앱에 저장하는 순서를 제공하세요. 콘텐츠 등급·대상 연령·광고 여부도 작성합니다. 2023년 11월 13일 이후 개설한 개인 개발자 계정은 테스터 12명 이상이 연속 14일 비공개 테스트에 참여한 뒤 프로덕션 액세스를 신청합니다. [심사 준비](https://support.google.com/googleplay/android-developer/answer/9859455?hl=ko) · [개인 계정 테스트 요건](https://support.google.com/googleplay/android-developer/answer/14151465?hl=ko)
 
 ## 화면
 
@@ -50,16 +50,15 @@ CircleCI의 `android-apk` 작업은 설정한 키로 서명한 Play AAB(`bundle/
 | **대시보드** | 달(◀ ▶)·장부(기본 장부/장부별/전체, 마지막 선택을 기억) 기준으로 이번 달 소비(평균 대비)·수입·월잔액(장부를 고르면, 예정 반영 값 포함)·예정 포함 예상 소비(예산 대비 막대), 일별 누적 소비 차트(누르거나 끌면 그날 값, 표로 보기), 카드 실적 현황(목표까지 남은 금액·혜택·한도), 여유자금과 다가오는 카드 결제(오늘 기준), 예정 거래(지난 미확정 + 앞으로 7일, 확정·건너뛰기), 카테고리별 소비(평균·예산 비교) |
 | **수동 입력** | 지출 / 수입 / 장부 이체. 금액(지출은 환불·취소), 내용(과거 내용을 고르면 장부·항목·결제수단·혜택을 채움), 날짜, 장부(이체는 보내는·받는 장부), 항목, 결제수단, 할부(신용카드), 카드 혜택·전월실적 제외(카드), 구성원, 메모, 확정/예정 |
 | **최근 내역** | 확정 거래를 날짜 최신순으로 30건씩 이어서 불러옵니다(끝 가까이 내리면 다음 쪽). 맨 위 체크 **자동 입력만**(입력 경로가 자동 입력 API인 거래)·**미분류만**(항목이 없는 거래, 장부 이체 제외 — 항목을 정하면 목록에서 빠짐)은 함께 걸 수 있고 마지막 상태를 기기(SharedPreferences)에 둡니다. 거래를 누르면 원문까지 자세히 보고 **항목·카드 혜택·메모**를 고쳐 저장합니다(항목은 그 거래 장부의 것만, 수입 항목이면 혜택 없음, 장부 이체는 메모만, 저장하지 않고 닫으면 버림) |
-| **설정** | 탭 **서버**(주소·토큰·연결 확인) / **권한** / **규칙**(자동 업로드 스위치·규칙 목록) / **업로드 기록**. 서버 미설정·필요한 권한 없음·업로드 실패가 있으면 하단 메뉴와 탭에 표시 |
+| **설정** | 탭 **API 토큰** / **권한** / **규칙**(자동 업로드 스위치·규칙 목록) / **업로드 기록**. 토큰 미등록·필요한 권한 없음·업로드 실패가 있으면 하단 메뉴와 탭에 표시 |
 
 대시보드·수동 입력·최근 내역은 화면이 다시 보일 때와, 이 앱에서 거래를 넣거나 자동 입력 업로드가 성공했을 때 다시 읽습니다(아래로 당겨 새로 고침도 됨).
-토큰 권한을 하나로 합치기 전의 가계부 서버는 예전 '자동 입력 전용' 토큰으로 GraphQL을 막으므로, 그때는 세 화면에 서버를 업데이트하라는 안내와 **서버 설정 열기**가 나옵니다(자동 입력은 그대로 동작).
 
 ## 처음 설정
 
-1. **서버 설정**(설정 → 서버): 가계부 주소(`https://cashbook.ster.pe.kr`)와 API 토큰을 넣고 "연결 확인".
-   토큰은 가계부 웹 **설정 → API 토큰**에서 발급합니다. 자동 입력과 대시보드·수동 입력·최근 내역에 같은 토큰을 씁니다.
-   연결 확인은 빈 요청을 보내 422(금액 없음)가 오는지로 인증을 확인하고, GraphQL 읽기(`appInfo`)도 되는지 보며 거래를 만들지 않습니다.
+1. **API 토큰**(설정 → API 토큰): `https://cashbook.ster.pe.kr`의 웹 설정 → API 토큰에서 발급한 토큰을 저장합니다.
+   자동 입력과 대시보드·수동 입력·최근 내역은 이 주소에 연결하고 같은 토큰을 씁니다. **토큰 확인**은 자동 입력 규칙에 필요한 목록을 읽어 인증을 확인합니다.
+   업데이트 전에 같은 서버에 연결했다면 토큰을 그대로 쓸 수 있습니다. 다른 서버를 사용했다면 고정 서버에서 발급한 토큰을 등록하세요.
 2. **권한**(설정 → 권한): 필요한 것만 허용합니다.
    | 항목 | 필요한 경우 |
    |---|---|
@@ -110,7 +109,7 @@ CircleCI의 `android-apk` 작업은 설정한 키로 서명한 Play AAB(`bundle/
 - **취소/환불 문자 형식**: 이 규칙으로 보내면 `cancel: true`(음수 금액). 승인 규칙보다 위에 두세요. (서버도 원문에서 "승인취소" 같은 말을 찾아 취소로 봅니다.)
 - **서버로 보낼 값**: 결제수단, 장부, 카테고리. 가계부 서버에서 받은 목록(`GET /api/ingest/options`, 보관한 항목 제외)에서 고릅니다.
   비우면 서버가 원문·과거 내역으로 찾습니다. 목록은 규칙 화면을 열 때마다 새로 받고(⟳로 다시 받기), 마지막으로 받은 목록을 기기에 두어
-  서버에 연결되지 않을 때 씁니다. 서버 주소가 없거나 목록을 한 번도 받지 못했으면 이름을 직접 입력합니다.
+  서버에 연결되지 않을 때 씁니다. 목록을 한 번도 받지 못했으면 이름을 직접 입력합니다.
   기본 장부가 아닌 장부의 카테고리를 고르면 장부도 같이 정해지고, 장부를 바꾸면 그 장부에 없는 카테고리는 비워집니다.
 - **카드별 결제수단**: 한 규칙으로 같은 카드사의 여러 카드 알림을 받을 때, 형식에서 뽑은 `{카드}`·`{끝자리}` 값에 따라 결제수단을 고릅니다.
   줄마다 "카드 값"과 결제수단을 정하고, 뽑은 값에 카드 값이 들어 있으면(공백·대소문자 무시) 그 결제수단을 보냅니다.
@@ -145,12 +144,12 @@ NotificationListenerService ──┘
 - **업로드**: WorkManager가 네트워크가 있을 때 바로(긴급 작업) 보냅니다. 네트워크·서버 오류(5xx·408·429)는 30초부터 늘려 가며 10번까지 다시 시도하고,
   401·403·404·422 같은 오류는 바로 "실패"로 두고 알림을 띄웁니다. 설정 → 업로드 기록 탭에서 결과(입력된 금액·카테고리·결제수단·경고)와 원문·보낸 JSON을 보고 다시 보낼 수 있습니다.
 - **기록**은 최근 300건(건너뜀은 30건)만 기기에 둡니다. 최근 알림 목록(샘플용)은 메모리에만 두고 앱이 다시 시작되면 지워집니다.
-- **보안**: 기본은 HTTPS만 허용합니다(토큰 평문 전송 방지). 예외는 `localhost`·`127.0.0.1`(adb reverse)과 에뮬레이터의 `10.0.2.2`뿐입니다(`res/xml/network_security_config.xml`).
+- **보안**: HTTPS만 허용합니다(`res/xml/network_security_config.xml`).
   토큰·기록은 앱 저장소에만 두고 백업·기기 이전에서 제외합니다. 요청에 `Origin`을 보내지 않으므로 서버의 교차 사이트 차단에 걸리지 않습니다.
 
 ### 배터리 최적화 예외 없이 자동 입력 검증
 
-1. Play판을 테스트 가계부에 연결하고 Android 배터리 설정을 기본 **최적화** 상태로 둡니다. 알림 이용에 동의하고 알림 접근을 허용합니다.
+1. Play판에 테스트 계정의 API 토큰을 저장하고 Android 배터리 설정을 기본 **최적화** 상태로 둡니다. 알림 이용에 동의하고 알림 접근을 허용합니다.
 2. 가상 결제 알림을 보내는 테스트 앱을 규칙으로 선택합니다. 제목을 `카드 결제 안내`, 본문을 `커피 테스트 결제 42원`, 템플릿을 `결제 {금액}원`으로 맞춥니다. 실행마다 ‘테스트’ 부분에 새 가맹점 이름을 써서 이전 실행과 구분합니다.
 3. Wi-Fi와 모바일 데이터를 끄고 가계부 앱을 백그라운드에 둡니다. 화면이 꺼지고 기기가 절전 상태에 들어간 뒤 같은 알림을 두 번 보냅니다. 재연결 전에 업로드 기록에는 **대기** 한 건, 서버에는 해당 거래가 0건이어야 합니다.
 4. 화면을 끈 채 네트워크를 복구합니다. WorkManager가 실행될 수 있도록 절전 유지보수 구간 또는 절전 해제를 기다립니다. 앱을 다시 열거나 ‘다시 보내기’를 누르기 전에 서버에 42원 거래가 정확히 한 건 생기는지 확인합니다. 같은 알림을 다시 보낸 뒤에도 한 건이어야 합니다.
@@ -176,33 +175,25 @@ app/src/main/java/com/rouddy/cashbook/relay/
   book/                    가계부 GraphQL: Queries(문서), BookModels(응답), BookApi(해석·오류 종류·BookRepository),
                            EntryForm(수동 입력 규칙·요청 JSON), TxEdit(최근 내역 고치기 — 바뀐 값만 보내는 patch), BookFormat(금액·날짜·이체 표시)
   ui/                      AppNav(하단 메뉴), DashboardScreen·DailyChart·BookUi(막대·차트 색), EntryScreen, RecentScreen,
-                           SettingsScreen(탭: 서버) + PermissionsPane·RulesPane·HistoryPane, 규칙 편집, 앱/번호/샘플 선택
+                           SettingsScreen(탭: API 토큰) + PermissionsPane·RulesPane·HistoryPane, 규칙 편집, 앱/번호/샘플 선택
 ```
 
 ## 에뮬레이터로 시험
 
-```bash
-# 1) 테스트용 서버 (실제 DB 사본으로, 루트 README의 E2E와 같은 방식)
-sqlite3 server/data/cashbook.db ".backup /tmp/cashbook-android-e2e.db"
-#    Google 로그인 설정 없이 띄우면 기본 계정(id 1, 사본의 기존 데이터)으로 동작하고 토큰은 확인하지 않는다.
-#    토큰까지 시험하려면 루트 README의 E2E처럼 가짜 Google 서버 설정으로 띄운다
-(cd server && DATABASE_URL="sqlite:///tmp/cashbook-android-e2e.db?mode=rwc" \
-   CASHBOOK_SECRET_FILE=/tmp/cashbook-android-e2e.key ROCKET_PORT=8001 cargo run) &
+업로드를 시험할 때는 `https://cashbook.ster.pe.kr`의 테스트 계정에서 발급한 API 토큰을 사용합니다. 샘플 문자·알림이 거래로 등록될 수 있습니다.
 
-# 2) 앱 설치, 에뮬레이터의 127.0.0.1:8001을 PC로 연결 → 앱 서버 주소 http://127.0.0.1:8001
-#    (installDebug는 연결된 모든 기기에 설치하므로 실제 휴대폰이 연결돼 있으면 adb -s로 에뮬레이터에만 설치)
+```bash
+# 1) 에뮬레이터에 Play판 설치 후 설정 → API 토큰에서 테스트 계정의 토큰 저장
 cd android
 ./gradlew :app:assemblePlayDebug
 adb -s emulator-5554 install -r app/build/outputs/apk/play/debug/cashbook_play_*.apk
-adb -s emulator-5554 reverse tcp:8001 tcp:8001
-#    토큰은 사본 서버 웹(http://127.0.0.1:8001) 설정 → API 토큰에서 발급해 넣는다
 
-# 3) 문자 수신도 시험할 때는 문자 포함판을 설치하고 그 앱에서 서버와 문자 규칙(15447200)을 설정
+# 2) 문자 수신도 시험할 때는 문자 포함판에 토큰을 저장하고 문자 규칙(15447200)을 설정
 ./gradlew -PenableSmsFlavor=true :app:assembleWithSmsDebug
 adb -s emulator-5554 install -r app/build/outputs/apk/withSms/debug/cashbook_withSms_*.apk
 adb -s emulator-5554 emu sms send 15447200 "신한카드(1234)승인 홍*동 12,500원(일시불)10/23 12:34 스타벅스 누적1,234,567원"
 
-# 4) 알림 보내기 (앱 알림 규칙의 앱을 com.android.shell로)
+# 3) 알림 보내기 (앱 알림 규칙의 앱을 com.android.shell로)
 adb -s emulator-5554 shell cmd notification post -t "카카오페이" test-tag "스타벅스 4,500원 결제 완료"
 ```
 

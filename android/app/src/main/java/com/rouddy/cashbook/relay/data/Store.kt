@@ -2,6 +2,7 @@ package com.rouddy.cashbook.relay.data
 
 import android.content.Context
 import androidx.datastore.core.CorruptionException
+import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.Serializer
@@ -38,6 +39,22 @@ private class JsonFileSerializer<T>(
     }
 }
 
+internal object FixedServerMigration : DataMigration<AppConfig> {
+    override suspend fun shouldMigrate(currentData: AppConfig): Boolean = currentData.settings.legacyServerUrl != null
+
+    override suspend fun migrate(currentData: AppConfig): AppConfig {
+        val settings = currentData.settings
+        val previousUrl = settings.legacyServerUrl.orEmpty().trim().trimEnd('/').removeSuffix(":443")
+        val sameServer = previousUrl.equals(CASHBOOK_SERVER_URL, ignoreCase = true)
+        return currentData.copy(
+            settings = settings.copy(token = if (sameServer) settings.token else "", legacyServerUrl = null),
+            serverOptions = currentData.serverOptions?.takeIf { sameServer && it.serverUrl == CASHBOOK_SERVER_URL },
+        )
+    }
+
+    override suspend fun cleanUp() = Unit
+}
+
 /**
  * 설정·규칙(config.json)과 업로드 기록(history.json). 한 프로세스에 하나만 만든다 ([com.rouddy.cashbook.relay.Graph]).
  */
@@ -45,6 +62,7 @@ class Store(context: Context) {
     private val config: DataStore<AppConfig> = DataStoreFactory.create(
         serializer = JsonFileSerializer(AppConfig.serializer(), AppConfig()),
         corruptionHandler = ReplaceFileCorruptionHandler { AppConfig() },
+        migrations = listOf(FixedServerMigration),
         produceFile = { context.dataStoreFile("config.json") },
     )
     private val history: DataStore<History> = DataStoreFactory.create(
@@ -59,7 +77,13 @@ class Store(context: Context) {
     suspend fun config(): AppConfig = config.data.first()
 
     suspend fun updateSettings(transform: (Settings) -> Settings) {
-        config.updateData { it.copy(settings = transform(it.settings)) }
+        config.updateData { current ->
+            val settings = transform(current.settings)
+            current.copy(
+                settings = settings,
+                serverOptions = current.serverOptions.takeIf { settings.token == current.settings.token },
+            )
+        }
     }
 
     /** 있으면 같은 자리에서 바꾸고, 없으면 끝에 추가 */

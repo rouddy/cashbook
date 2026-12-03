@@ -22,17 +22,14 @@ import kotlinx.serialization.json.put
 import java.time.LocalDate
 import java.time.YearMonth
 
-/** 가계부 GraphQL 오류. [kind]로 화면이 "서버 설정 열기" 같은 다음 행동을 고른다. */
+/** 가계부 GraphQL 오류. [kind]로 화면이 다음 행동을 고른다. */
 class BookException(message: String, val kind: Kind) : Exception(message) {
     enum class Kind {
-        /** 서버 주소가 없음 */
-        NOT_CONFIGURED,
+        /** 토큰이 없거나 올바르지 않음 */
+        AUTHENTICATION,
 
         /** 예전 서버가 이 토큰(예전 '자동 입력 전용')으로 GraphQL을 막음 — 서버 업데이트 필요 */
         TOKEN_NOT_ALLOWED,
-
-        /** 토큰이 틀림·주소 오류 등 설정을 고쳐야 하는 오류 */
-        SETTINGS,
 
         /** 네트워크·서버 오류 (다시 시도) */
         NETWORK,
@@ -41,8 +38,7 @@ class BookException(message: String, val kind: Kind) : Exception(message) {
         SERVER,
     }
 
-    /** 서버 설정 화면에서 고칠 수 있는 오류인지 */
-    val fixInSettings: Boolean get() = kind == Kind.NOT_CONFIGURED || kind == Kind.TOKEN_NOT_ALLOWED || kind == Kind.SETTINGS
+    val needsToken: Boolean get() = kind == Kind.AUTHENTICATION
 }
 
 object BookApi {
@@ -53,10 +49,11 @@ object BookApi {
     fun <T> interpret(outcome: Outcome, deserializer: DeserializationStrategy<T>): T = when (outcome) {
         is Outcome.Ok -> parse(outcome.body, deserializer)
         is Outcome.Rejected -> throw when {
+            outcome.status == 401 -> BookException(outcome.message, BookException.Kind.AUTHENTICATION)
             // 토큰 권한을 합치기 전 서버의 FullAccess 가드: "자동 입력 전용 토큰은 /api/ingest 에만 쓸 수 있습니다"
             outcome.status == 403 && outcome.message.contains("자동 입력 전용") ->
                 BookException(TOKEN_NOT_ALLOWED_MESSAGE, BookException.Kind.TOKEN_NOT_ALLOWED)
-            else -> BookException(outcome.message, BookException.Kind.SETTINGS)
+            else -> BookException(outcome.message, BookException.Kind.SERVER)
         }
         is Outcome.Retry -> throw BookException(outcome.message, BookException.Kind.NETWORK)
     }
@@ -123,7 +120,7 @@ private data class ConfirmData(val confirmTransaction: SavedTx)
 private data class SkipData(val skipTransaction: SavedTx)
 
 /**
- * 가계부 데이터(대시보드·수동 입력·최근 내역). 요청마다 저장된 서버 설정을 읽는다.
+ * 가계부 데이터(대시보드·수동 입력·최근 내역). 요청마다 저장된 API 토큰을 읽는다.
  * 작은 목록([ref])은 기억해 두고, 거래를 바꾸면 [changes]를 올려 화면들이 다시 읽게 한다.
  */
 class BookRepository(private val store: Store) {
@@ -134,23 +131,20 @@ class BookRepository(private val store: Store) {
 
     private val _changes = MutableStateFlow(0)
 
-    /** 거래가 바뀌면(수동 입력, 예정 확정, 자동 입력 성공, 서버 설정 변경) 1씩 오른다 */
+    /** 거래나 API 토큰이 바뀌면 1씩 오른다 */
     val changes: StateFlow<Int> = _changes.asStateFlow()
 
     fun notifyChanged() = _changes.update { it + 1 }
 
-    /** 서버 설정이 바뀌면 다른 서버의 목록을 버린다 */
+    /** API 토큰이 바뀌면 기존 목록을 버린다 */
     fun reset() {
         _ref.value = null
         notifyChanged()
     }
 
     private suspend fun <T> query(query: String, variables: JsonObject, deserializer: KSerializer<T>): T {
-        val settings = store.config().settings
-        if (settings.serverUrl.isBlank()) {
-            throw BookException("서버 설정에서 가계부 주소와 API 토큰을 넣으세요", BookException.Kind.NOT_CONFIGURED)
-        }
-        return BookApi.interpret(CashbookApi(settings).graphql(query, variables), deserializer)
+        val token = store.config().settings.token
+        return BookApi.interpret(CashbookApi(token).graphql(query, variables), deserializer)
     }
 
     suspend fun loadRef(): RefData = query(Queries.REF, JsonObject(emptyMap()), RefData.serializer()).also { _ref.value = it }

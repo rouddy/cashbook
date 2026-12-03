@@ -162,8 +162,7 @@ class DashboardViewModel : ViewModel() {
             } catch (e: BookException) {
                 if (gen == generation) {
                     error = e
-                    // 다른 서버·토큰으로 바뀌었으면 이전 값을 보이지 않는다
-                    if (e.fixInSettings) {
+                    if (e.needsToken) {
                         data = null
                         dataKey = null
                     }
@@ -199,7 +198,7 @@ class DashboardViewModel : ViewModel() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DashboardScreen(onOpenSettings: () -> Unit) {
+fun DashboardScreen(onOpenTokenSettings: () -> Unit) {
     val vm: DashboardViewModel = viewModel()
     val snackbar = remember { SnackbarHostState() }
     LifecycleResumeEffect(Unit) {
@@ -237,7 +236,7 @@ fun DashboardScreen(onOpenSettings: () -> Unit) {
                     if (vm.loading && !vm.refreshing) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp))
                 }
                 vm.error?.let { e ->
-                    item(key = "error") { BookErrorCard(e, onRetry = vm::refresh, onOpenSettings = onOpenSettings) }
+                    item(key = "error") { BookErrorCard(e, onRetry = vm::refresh, onOpenTokenSettings = onOpenTokenSettings) }
                 }
                 if (data != null && ref != null) {
                     // 다른 달·장부를 고른 직후에는 새 값이 올 때까지 이전 값을 흐리게 둔다

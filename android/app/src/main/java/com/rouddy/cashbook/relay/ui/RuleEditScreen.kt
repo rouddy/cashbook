@@ -62,6 +62,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.rouddy.cashbook.relay.smsCapture
 import com.rouddy.cashbook.relay.Graph
+import com.rouddy.cashbook.relay.data.CASHBOOK_SERVER_URL
 import com.rouddy.cashbook.relay.data.CardMapping
 import com.rouddy.cashbook.relay.data.ParseMode
 import com.rouddy.cashbook.relay.data.Rule
@@ -103,8 +104,7 @@ class RuleEditViewModel(ruleId: String?, source: SourceType) : ViewModel() {
         viewModelScope.launch {
             // 같은 서버에서 받아 둔 목록을 먼저 쓰고 새로 받는다
             val config = Graph.store.config()
-            val url = config.settings.serverUrl.trim().trimEnd('/')
-            options = config.serverOptions?.takeIf { url.isNotEmpty() && it.serverUrl == url }
+            options = config.serverOptions?.takeIf { it.serverUrl == CASHBOOK_SERVER_URL }
             fetchOptions()
         }
         if (ruleId != null) {
@@ -126,13 +126,9 @@ class RuleEditViewModel(ruleId: String?, source: SourceType) : ViewModel() {
     }
 
     private suspend fun fetchOptions() {
-        val settings = Graph.store.config().settings
-        if (settings.serverUrl.isBlank()) {
-            optionsError = "서버 설정에 주소와 토큰을 넣으면 가계부의 목록에서 고를 수 있습니다"
-            return
-        }
+        val token = Graph.store.config().settings.token
         optionsLoading = true
-        val result = CashbookApi(settings).options()
+        val result = CashbookApi(token).options()
         result.getOrNull()?.let {
             options = it
             optionsError = null

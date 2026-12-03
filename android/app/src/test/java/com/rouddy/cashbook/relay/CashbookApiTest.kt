@@ -1,13 +1,19 @@
 package com.rouddy.cashbook.relay
 
+import com.rouddy.cashbook.relay.data.AppConfig
+import com.rouddy.cashbook.relay.data.AppJson
+import com.rouddy.cashbook.relay.data.FixedServerMigration
 import com.rouddy.cashbook.relay.data.Store
 import com.rouddy.cashbook.relay.data.SourceType
 import com.rouddy.cashbook.relay.data.UploadRecord
 import com.rouddy.cashbook.relay.data.UploadStatus
 import com.rouddy.cashbook.relay.ingest.CashbookApi
 import com.rouddy.cashbook.relay.ingest.CashbookApi.Outcome
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -29,6 +35,37 @@ class CashbookApiTest {
         assertTrue(CashbookApi.classify(502, "Bad Gateway") is Outcome.Retry)
         assertTrue(CashbookApi.classify(429, "") is Outcome.Retry)
         assertTrue(CashbookApi.classify(301, "") is Outcome.Rejected)
+    }
+
+    @Test
+    fun migrationKeepsCredentialsOnlyForTheFixedServer() = runBlocking {
+        val previous = AppJson.decodeFromString(
+            AppConfig.serializer(),
+            """{"settings":{"serverUrl":" https://cashbook.ster.pe.kr/ ","token":"cb_example","enabled":false},
+                "rules":[{"id":"rule-1"}],"serverOptions":{"serverUrl":"https://cashbook.ster.pe.kr"}}""",
+        )
+        val sameServer = FixedServerMigration.migrate(previous)
+        assertEquals("cb_example", sameServer.settings.token)
+        assertEquals(previous.serverOptions, sameServer.serverOptions)
+        assertFalse(FixedServerMigration.shouldMigrate(sameServer))
+
+        val otherServer = FixedServerMigration.migrate(
+            previous.copy(settings = previous.settings.copy(legacyServerUrl = "https://other.example")),
+        )
+        assertEquals("", otherServer.settings.token)
+        assertFalse(otherServer.settings.enabled)
+        assertEquals(previous.rules, otherServer.rules)
+        assertNull(otherServer.serverOptions)
+        val encoded = AppJson.encodeToString(AppConfig.serializer(), otherServer)
+        val savedSettings = AppJson.parseToJsonElement(encoded).jsonObject.getValue("settings").jsonObject
+        assertFalse("serverUrl" in savedSettings)
+    }
+
+    @Test
+    fun missingTokenRejectsAnUploadLocally() = runBlocking {
+        val outcome = CashbookApi("").ingest("{}") as Outcome.Rejected
+        assertEquals(401, outcome.status)
+        assertTrue(outcome.message.contains("설정 → API 토큰"))
     }
 
     @Test
