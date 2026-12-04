@@ -1,6 +1,6 @@
 version: 2.1
 
-# master 브랜치에 푸시할 때만 세 갈래를 병렬로 돌린다 (다른 브랜치·git 태그 푸시는 워크플로 없음).
+# master 브랜치에 푸시할 때만 네 갈래를 병렬로 돌린다 (다른 브랜치·git 태그 푸시는 워크플로 없음).
 #
 #   서버 이미지  server-image-amd64 · server-image-arm64 → server-image-manifest
 #               Docker Hub rouddy/cashbook:<version> (server/Cargo.toml, 태그 규칙은 k8s/docker/image_tag.sh).
@@ -9,6 +9,7 @@ version: 2.1
 #               빌드해 digest로만 올리고 마지막에 태그 하나(멀티 아키텍처 목록)로 묶는다.
 #   android-apk 서명한 Play AAB와 문자 포함 직접 배포 APK → 아티팩트 bundle/, apk/
 #   web-zip     npm run build 결과(dist 안쪽) → cashbook_web_<package.json version>.zip → 아티팩트 web/
+#   cashbook-mcp-zip 제출 포털용 패키지 → cashbook_mcp_<plugin.json version>_submission.zip → 아티팩트 mcp/
 #
 # 프로젝트 환경 변수 (Project Settings → Environment Variables)
 #   DOCKERHUB_USERNAME, DOCKERHUB_TOKEN   Docker Hub 계정과 Read & Write 액세스 토큰
@@ -180,6 +181,23 @@ jobs:
           path: /tmp/artifacts
           destination: web
 
+  cashbook-mcp-zip:
+    docker:
+      - image: cimg/node:24.22
+    steps:
+      - checkout
+      - run:
+          name: Cashbook MCP 제출 포털용 ZIP 생성
+          command: |
+            version="$(node -p "require('./GPTPlugin/cashbook-mcp/plugin.json').version")"
+            mkdir -p /tmp/artifacts
+            git archive --format=zip --output="/tmp/artifacts/cashbook_mcp_${version}_submission.zip" \
+              HEAD:GPTPlugin/cashbook-mcp \
+              plugin.json mcp.json assets/cashbook.svg skills/card-benefit-briefing/SKILL.md
+      - store_artifacts:
+          path: /tmp/artifacts
+          destination: mcp
+
 workflows:
   build:
     when:
@@ -199,3 +217,4 @@ workflows:
             - server-image-arm64
       - android-apk
       - web-zip
+      - cashbook-mcp-zip
