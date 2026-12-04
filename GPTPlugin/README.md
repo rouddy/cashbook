@@ -22,6 +22,8 @@ Cashbook MCP는 가계부 읽기 전용 연결과 [카드 실적·혜택 브리�
 
 [`cashbook-mcp/`](cashbook-mcp/)의 `plugin.json`, [`mcp.json`](cashbook-mcp/mcp.json), 스킬과 아이콘을 하나의 ZIP에 담습니다. `mcp.json`은 서버 URL과 OAuth 방식, DCR, `cashbook:read` 범위를 선언합니다. Cashbook 서버가 OAuth 메타데이터를 제공하므로 엔드포인트는 자동으로 검색됩니다.
 
+`master` 푸시 후 CircleCI의 `cashbook-mcp-zip` 작업에서 **Artifacts → `mcp/cashbook_mcp_<버전>.zip`**을 내려받을 수 있습니다. 파일명의 버전은 `plugin.json`을 따릅니다. 로컬에서 ZIP을 만들려면 저장소 루트에서 아래 명령을 실행합니다.
+
 ```sh
 cd GPTPlugin/cashbook-mcp
 zip -X -FS ../cashbook-mcp.zip plugin.json mcp.json assets/cashbook.svg skills/card-benefit-briefing/SKILL.md
