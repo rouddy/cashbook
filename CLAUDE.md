@@ -8,7 +8,7 @@
 - `web/` — React 19 + TypeScript + Vite. `npm run build` 결과(`web/dist`)를 Rocket이 `/`에서 서빙(SPA fallback).
 - `tools/` — 스프레드시트 xlsx → `import/normalized.json` 변환(Python, openpyxl). `import/`는 개인 금융 데이터라 git 제외.
 - `k8s/` — 서버 이미지(`docker/`, 저장소 루트 컨텍스트 + 허용 목록 dockerignore, Docker Hub `rouddy/cashbook`에 `docker/build_and_push.sh`로 amd64+arm64 푸시 — 태그는 master면 Cargo `version`, 그 밖은 `version-<short sha>`), 앱 kustomization(`app/`), 데이터 PVC(`setup/`, 앱과 분리), 웹 빌드 PVC 업로드·DB 백업/복원 스크립트. SQLite라 replicas 1 + Recreate 고정. 공개 주소 `https://cashbook.ster.pe.kr`(Traefik Ingress + cert-manager Let's Encrypt, `app/traefik` 컴포넌트가 HTTP→HTTPS). 사용법은 `k8s/README.md`.
-- `.circleci/config.yml` — master 푸시에서만 병렬로 서버 이미지를 빌드하고(태그 규칙 `k8s/docker/image_tag.sh`, Docker Hub에 태그가 있으면 건너뜀, amd64·arm64 네이티브 빌드 → digest를 태그 하나로 묶음), 서명한 Play AAB·문자 포함 APK, 웹 dist ZIP(`cashbook_web_<package.json version>.zip`), Cashbook MCP ZIP(`cashbook_mcp_<plugin.json version>.zip`)을 아티팩트로 저장한다.
+- `.circleci/config.yml` — master 푸시에서만 병렬로 서버 이미지를 빌드하고(태그 규칙 `k8s/docker/image_tag.sh`, Docker Hub에 태그가 있으면 건너뜀, amd64·arm64 네이티브 빌드 → digest를 태그 하나로 묶음), 서명한 Play AAB·문자 포함 APK, 웹 dist ZIP(`cashbook_web_<package.json version>.zip`), Cashbook MCP 제출 포털용 ZIP(`cashbook_mcp_<plugin.json version>_submission.zip`)을 아티팩트로 저장한다.
 - `android/` — 결제 앱 알림과 직접 배포판의 카드 승인 문자를 규칙(보내는 번호/앱 + 형식 템플릿)으로 골라 `/api/ingest`로 올리는 앱 + 하단 메뉴의 대시보드·수동 입력·최근 내역(가계부 GraphQL, 자동 입력과 같은 토큰)·설정(API 토큰/권한/규칙/업로드 기록 탭). API 요청은 `https://cashbook.ster.pe.kr`로 보낸다. Kotlin + Compose, AGP 9(내장 Kotlin, KGP는 루트에서 `kotlin-android` apply false로 버전 고정), DataStore(JSON) + WorkManager, 화면 선택 상태는 SharedPreferences(`UiPrefs`). 구조·형식 문법은 `android/README.md`.
 
 ## 명령

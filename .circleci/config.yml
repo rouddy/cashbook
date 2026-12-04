@@ -9,7 +9,7 @@ version: 2.1
 #               빌드해 digest로만 올리고 마지막에 태그 하나(멀티 아키텍처 목록)로 묶는다.
 #   android-apk 서명한 Play AAB와 문자 포함 직접 배포 APK → 아티팩트 bundle/, apk/
 #   web-zip     npm run build 결과(dist 안쪽) → cashbook_web_<package.json version>.zip → 아티팩트 web/
-#   cashbook-mcp-zip 플러그인 패키지 → cashbook_mcp_<plugin.json version>.zip → 아티팩트 mcp/
+#   cashbook-mcp-zip 제출 포털용 패키지 → cashbook_mcp_<plugin.json version>_submission.zip → 아티팩트 mcp/
 #
 # 프로젝트 환경 변수 (Project Settings → Environment Variables)
 #   DOCKERHUB_USERNAME, DOCKERHUB_TOKEN   Docker Hub 계정과 Read & Write 액세스 토큰
@@ -187,11 +187,11 @@ jobs:
     steps:
       - checkout
       - run:
-          name: Cashbook MCP 배포 ZIP 생성
+          name: Cashbook MCP 제출 포털용 ZIP 생성
           command: |
             version="$(node -p "require('./GPTPlugin/cashbook-mcp/plugin.json').version")"
             mkdir -p /tmp/artifacts
-            git archive --format=zip --output="/tmp/artifacts/cashbook_mcp_${version}.zip" \
+            git archive --format=zip --output="/tmp/artifacts/cashbook_mcp_${version}_submission.zip" \
               HEAD:GPTPlugin/cashbook-mcp \
               plugin.json mcp.json assets/cashbook.svg skills/card-benefit-briefing/SKILL.md
       - store_artifacts:

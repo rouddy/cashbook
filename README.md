@@ -290,12 +290,14 @@ GraphQL로도 같은 기능을 씁니다 (로그인 세션 또는 API 토큰): `
 
 ### OpenAI Dots · ChatGPT에서 연결하기
 
-1. 플러그인 화면에서 **커스텀 MCP 서버 추가**를 선택합니다. [ChatGPT 공식 연결 안내](https://developers.openai.com/plugins/deploy/connect-chatgpt#add-the-mcp-server)
-2. 이름을 `가계부`로 지정하고 서버 URL에 `https://cashbook.ster.pe.kr/api/mcp`를 입력합니다. 인증 방식은 **OAuth**를 선택합니다.
+1. ChatGPT 웹의 플러그인 화면에서 **커스텀 MCP 서버 추가**를 선택합니다. [ChatGPT 공식 연결 안내](https://developers.openai.com/plugins/deploy/connect-chatgpt#add-the-mcp-server)
+2. 이름을 `가계부`로 지정하고 서버 URL에 `https://cashbook.ster.pe.kr/api/mcp`를 입력합니다. 인증 방식 항목이 표시되면 **OAuth**를 선택합니다.
 3. 가계부 승인 화면이 열리면 조회할 가계부의 Google 계정으로 로그인하고 연결을 허용합니다.
 4. 새 대화에서 가계부 플러그인을 선택한 뒤 “이번 달 가계부를 요약해 줘”처럼 요청해 연결을 확인합니다.
 
 카드 브리핑 스킬도 함께 쓰려면 [Cashbook MCP 플러그인 안내](GPTPlugin/README.md)를 참고하세요.
+
+앱의 **설정 → MCP 서버**에서 추가하는 경우 [ChatGPT 데스크톱의 로컬 MCP 연결 안내](GPTPlugin/README.md#chatgpt-데스크톱에서-로컬-mcp로-연결하기)를 따릅니다.
 
 OAuth 연결은 가계부의 **설정 → AI 연결**에서 해제할 수 있습니다. 액세스 토큰은 1시간 동안 유효하고 리프레시 토큰은 사용할 때마다 교체되며 90일간 사용하지 않으면 만료됩니다. OAuth의 `cashbook:read` 범위는 MCP 조회에만 적용됩니다. 동적 클라이언트 등록, PKCE S256, 토큰 발급과 메타데이터 경로는 [서버의 MCP 설명](server/README.md#mcp-mcp)에 정리되어 있습니다.
 
