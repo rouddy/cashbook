@@ -1,8 +1,0 @@
-{
-  "apps": {
-    "cashbook": {
-      "id": "<YOUR_ASDK_APP_ID>",
-      "required": true
-    }
-  }
-}
