@@ -6,6 +6,7 @@ import { compactWon, won } from '../../lib/format'
 import { monthLabel, shortMonthLabel } from '../../lib/month'
 import ColumnChart from '../charts/ColumnChart'
 import { Panel } from '../Common'
+import CategoryFilter from './CategoryFilter'
 
 const COLORS = [
   'var(--accent)', '#228269', '#b66518', '#8b55b1', '#bc4f69', '#207d97',
@@ -52,50 +53,13 @@ export default function SpendingHistory({ summary, refMaps, onSelect }: {
     ? { value: nonzeroTotals.reduce((sum, total) => sum + total, 0) / nonzeroTotals.length, label: '12개월 평균' }
     : undefined
 
-  function toggle(id: number | null) {
-    setHidden((current) => {
-      const next = new Set(current)
-      if (!next.delete(id)) next.add(id)
-      return next
-    })
-  }
-
   return (
     <Panel
       title="월별 소비 추이"
       sub="최근 12개월 확정 소비 · 월을 누르면 그 달로 이동"
       actions={categories.length > 0 && (
         <div className="history-actions">
-          <details
-            className="history-filter"
-            onBlur={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape' && e.currentTarget.open) {
-                e.currentTarget.open = false
-                e.currentTarget.querySelector('summary')?.focus()
-              }
-            }}
-          >
-            <summary className="btn sm">
-              {allSelected ? '카테고리 전체' : `카테고리 ${selected.length}개`}
-              <span aria-hidden="true">▾</span>
-            </summary>
-            <div className="history-filter-menu" role="group" aria-label="표시할 카테고리">
-              <button type="button" className="btn sm ghost" onClick={() => setHidden(new Set())}>전체 선택</button>
-              <button type="button" className="btn sm ghost" onClick={() => setHidden(new Set(categoryIds))}>전체 해제</button>
-              <div className="history-filter-options">
-                {categories.map(({ id, name, color }) => (
-                  <label key={id ?? 'uncategorized'}>
-                    <input type="checkbox" checked={!hidden.has(id)} onChange={() => toggle(id)} />
-                    <i className="swatch" aria-hidden="true" style={{ background: color }} />
-                    {name}
-                  </label>
-                ))}
-              </div>
-            </div>
-          </details>
+          <CategoryFilter categories={categories} hidden={hidden} onChange={setHidden} />
           <button type="button" className="btn sm ghost" onClick={() => setAsTable((v) => !v)}>
             {asTable ? '차트로 보기' : '표로 보기'}
           </button>

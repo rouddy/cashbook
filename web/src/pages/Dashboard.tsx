@@ -6,6 +6,7 @@ import { CARDS_MONTHLY_QUERY, CONFIRM_TX, FUNDS_QUERY, SKIP_TX, SUMMARY_QUERY, T
 import type { AvailableFunds, CardMonthReport, MonthlySummary, Transaction, TransactionPage } from '../api/types'
 import BalanceRows from '../components/BalanceRows'
 import LineChart from '../components/charts/LineChart'
+import CategoryFilter from '../components/dashboard/CategoryFilter'
 import SpendingHistory from '../components/dashboard/SpendingHistory'
 import { Delta, ErrorBox, Loading, Meter, Panel, PerformanceMeter, PlannedSwatch, StatTile } from '../components/Common'
 import LedgerTabs from '../components/LedgerTabs'
@@ -67,7 +68,7 @@ export default function Dashboard() {
             <FundsPanel funds={funds.data?.availableFunds} error={funds.error} refMaps={ref} />
           </div>
           <div className="grid-2">
-            <CategoryPanel s={s} ledgerId={ledgerId} refMaps={ref} />
+            <CategoryPanel key={s.ledgerId ?? 'all'} s={s} refMaps={ref} />
             <PlannedPanel refMaps={ref} ledgerId={ledgerId} />
           </div>
           <SpendingHistory key={s.ledgerId ?? 'all'} summary={s} refMaps={ref} onSelect={setMonth} />
@@ -290,9 +291,15 @@ function FundsPanel({ funds, error, refMaps }: { funds?: AvailableFunds; error: 
   )
 }
 
-function CategoryPanel({ s, ledgerId, refMaps }: { s: MonthlySummary; ledgerId: number | null; refMaps: RefMaps }) {
+function CategoryPanel({ s, refMaps }: { s: MonthlySummary; refMaps: RefMaps }) {
   const navigate = useNavigate()
-  const rows = s.categories.filter((c) => c.kind === 'EXPENSE')
+  const [hidden, setHidden] = useState<Set<number | null>>(new Set())
+  const { ledgerId } = s
+  const categories = s.categories.filter((c) => c.kind === 'EXPENSE').map((c) => ({
+    ...c,
+    ledgerName: ledgerId == null && c.ledgerId != null ? refMaps.ledgerById.get(c.ledgerId)?.name : undefined,
+  }))
+  const rows = categories.filter((c) => !hidden.has(c.categoryId))
   const max = Math.max(1, ...rows.map((c) => Math.max(c.confirmed + c.planned, c.average, c.budget ?? 0)))
   const goTo = (categoryId: number | null) => {
     const q = new URLSearchParams({
@@ -303,49 +310,67 @@ function CategoryPanel({ s, ledgerId, refMaps }: { s: MonthlySummary; ledgerId: 
     navigate(`/transactions?${q}`)
   }
   return (
-    <Panel title="카테고리별 이번 달 vs 평균" sub={`막대 = 이번 달(옅은 부분은 예정), 세로선 = ${s.averageMonthsUsed}개월 평균`} flush>
-      <div className="table-wrap">
-        <table className="table">
-          <thead>
-            <tr>
-              <th>카테고리</th>
-              <th className="hide-sm" style={{ width: '36%' }}>
-                <span className="sr-only">비교 막대</span>
-              </th>
-              <th className="num">이번 달</th>
-              <th className="num">평균</th>
-              <th className="num">예산</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((c) => {
-              const total = c.confirmed + c.planned
-              const over = c.budget != null && total > c.budget
-              return (
-                <tr key={`${c.categoryId}`} className="clickable" onClick={() => goTo(c.categoryId)}>
-                  <td className="nowrap">
-                    {ledgerId == null && c.ledgerId != null && <span className="muted">{refMaps.ledgerById.get(c.ledgerId)?.name} · </span>}
-                    {c.name}
-                    {c.isFixed && <span className="badge" style={{ marginLeft: 6 }}>고정</span>}
-                  </td>
-                  <td className="hide-sm">
-                    <CompareBar confirmed={c.confirmed} planned={c.planned} average={c.average} max={max} />
-                  </td>
-                  <td className="num">
-                    {won(c.confirmed)}
-                    {c.planned !== 0 && <div className="small muted">+예정 {won(c.planned)}</div>}
-                  </td>
-                  <td className="num text-2">{won(c.average)}</td>
-                  <td className={`num ${over ? 'bad' : 'text-2'}`}>
-                    {c.budget != null ? won(c.budget) : '-'}
-                    {over && <div className="small">▲ {won(total - c.budget!)} 초과</div>}
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
+    <Panel
+      title="카테고리별 이번 달 vs 평균"
+      sub={`막대 = 이번 달(옅은 부분은 예정), 세로선 = ${s.averageMonthsUsed}개월 평균`}
+      actions={categories.length > 0 && (
+        <CategoryFilter
+          categories={categories.map(({ categoryId, name, ledgerName }) => ({
+            id: categoryId,
+            name: ledgerName ? `${ledgerName} · ${name}` : name,
+          }))}
+          hidden={hidden}
+          onChange={setHidden}
+        />
+      )}
+      flush
+    >
+      {rows.length === 0 ? (
+        <div className="empty">{categories.length ? '표시할 카테고리를 선택하세요.' : '표시할 지출 카테고리가 없습니다.'}</div>
+      ) : (
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>카테고리</th>
+                <th className="hide-sm" style={{ width: '36%' }}>
+                  <span className="sr-only">비교 막대</span>
+                </th>
+                <th className="num">이번 달</th>
+                <th className="num">평균</th>
+                <th className="num">예산</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((c) => {
+                const total = c.confirmed + c.planned
+                const over = c.budget != null && total > c.budget
+                return (
+                  <tr key={`${c.categoryId}`} className="clickable" onClick={() => goTo(c.categoryId)}>
+                    <td className="nowrap">
+                      {c.ledgerName && <span className="muted">{c.ledgerName} · </span>}
+                      {c.name}
+                      {c.isFixed && <span className="badge" style={{ marginLeft: 6 }}>고정</span>}
+                    </td>
+                    <td className="hide-sm">
+                      <CompareBar confirmed={c.confirmed} planned={c.planned} average={c.average} max={max} />
+                    </td>
+                    <td className="num">
+                      {won(c.confirmed)}
+                      {c.planned !== 0 && <div className="small muted">+예정 {won(c.planned)}</div>}
+                    </td>
+                    <td className="num text-2">{won(c.average)}</td>
+                    <td className={`num ${over ? 'bad' : 'text-2'}`}>
+                      {c.budget != null ? won(c.budget) : '-'}
+                      {over && <div className="small">▲ {won(total - c.budget!)} 초과</div>}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
     </Panel>
   )
 }
