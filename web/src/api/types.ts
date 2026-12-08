@@ -245,6 +245,7 @@ export interface MonthPoint {
   plannedSpending: number
   income: number
   fixedSpending: number
+  categorySpending: { categoryId: number | null; spending: number }[]
 }
 
 /** 상대 장부·방향별 장부 이체 합계 */
