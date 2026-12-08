@@ -183,22 +183,21 @@ fun StatTile(
     }
 }
 
-/** 가계부 서버 오류: 메시지와 다시 시도 / 서버 설정 열기 */
 @Composable
-fun BookErrorCard(error: BookException, onRetry: () -> Unit, onOpenSettings: () -> Unit, modifier: Modifier = Modifier) {
+fun BookErrorCard(error: BookException, onRetry: () -> Unit, onOpenTokenSettings: () -> Unit, modifier: Modifier = Modifier) {
     ElevatedCard(modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 Icon(
                     Icons.Default.Warning,
                     contentDescription = null,
-                    tint = if (error.fixInSettings) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    tint = if (error.needsToken) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                 )
                 Spacer(Modifier.width(12.dp))
                 Text(error.message.orEmpty(), style = MaterialTheme.typography.bodyMedium)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (error.fixInSettings) Button(onClick = onOpenSettings) { Text("서버 설정 열기") }
+                if (error.needsToken) Button(onClick = onOpenTokenSettings) { Text("API 토큰 설정") }
                 OutlinedButton(onClick = onRetry) { Text("다시 시도") }
             }
         }

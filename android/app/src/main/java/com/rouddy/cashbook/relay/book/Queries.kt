@@ -60,7 +60,4 @@ object Queries {
     const val CONFIRM_TX = $$"""mutation ConfirmTx($id: Int!) { confirmTransaction(id: $id) { id description amount status } }"""
 
     const val SKIP_TX = $$"""mutation SkipTx($id: Int!) { skipTransaction(id: $id) { id description amount status } }"""
-
-    /** 연결 확인: 이 토큰으로 GraphQL을 쓸 수 있는지 (토큰 권한을 합치기 전 서버는 예전 자동 입력 전용 토큰에 403) */
-    const val PROBE = "query Probe { appInfo { version } }"
 }

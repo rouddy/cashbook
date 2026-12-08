@@ -5,14 +5,15 @@ import { useGql, useMutate, useRefData, type RefMaps } from '../api/hooks'
 import { CARDS_MONTHLY_QUERY, CONFIRM_TX, FUNDS_QUERY, SKIP_TX, SUMMARY_QUERY, TRANSACTIONS_QUERY } from '../api/queries'
 import type { AvailableFunds, CardMonthReport, MonthlySummary, Transaction, TransactionPage } from '../api/types'
 import BalanceRows from '../components/BalanceRows'
-import ColumnChart from '../components/charts/ColumnChart'
 import LineChart from '../components/charts/LineChart'
+import CategoryFilter from '../components/dashboard/CategoryFilter'
+import SpendingHistory from '../components/dashboard/SpendingHistory'
 import { Delta, ErrorBox, Loading, Meter, Panel, PerformanceMeter, PlannedSwatch, StatTile } from '../components/Common'
 import LedgerTabs from '../components/LedgerTabs'
 import MonthPicker from '../components/MonthPicker'
 import { benefitTotalsText, plannedPerformance } from '../lib/benefits'
-import { compactWon, longDate, percent, shortDate, signedWon, won } from '../lib/format'
-import { addDays, currentMonth, localToday, monthLabel, shortMonthLabel, useMonthParam, useQueryParam } from '../lib/month'
+import { longDate, percent, shortDate, signedWon, won } from '../lib/format'
+import { addDays, currentMonth, localToday, monthLabel, useMonthParam, useQueryParam } from '../lib/month'
 import { transferDirection, transferLabel } from '../lib/transfer'
 
 const AVG_OPTIONS = ['3', '6', '12']
@@ -67,10 +68,10 @@ export default function Dashboard() {
             <FundsPanel funds={funds.data?.availableFunds} error={funds.error} refMaps={ref} />
           </div>
           <div className="grid-2">
-            <CategoryPanel s={s} ledgerId={ledgerId} refMaps={ref} />
+            <CategoryPanel key={s.ledgerId ?? 'all'} s={s} refMaps={ref} />
             <PlannedPanel refMaps={ref} ledgerId={ledgerId} />
           </div>
-          <HistoryPanel s={s} onSelect={setMonth} />
+          <SpendingHistory key={s.ledgerId ?? 'all'} summary={s} refMaps={ref} onSelect={setMonth} />
           <CardPlanPanel month={month} refMaps={ref} />
           <div className="grid-2">
             <MethodPanel s={s} />
@@ -290,9 +291,15 @@ function FundsPanel({ funds, error, refMaps }: { funds?: AvailableFunds; error: 
   )
 }
 
-function CategoryPanel({ s, ledgerId, refMaps }: { s: MonthlySummary; ledgerId: number | null; refMaps: RefMaps }) {
+function CategoryPanel({ s, refMaps }: { s: MonthlySummary; refMaps: RefMaps }) {
   const navigate = useNavigate()
-  const rows = s.categories.filter((c) => c.kind === 'EXPENSE')
+  const [hidden, setHidden] = useState<Set<number | null>>(new Set())
+  const { ledgerId } = s
+  const categories = s.categories.filter((c) => c.kind === 'EXPENSE').map((c) => ({
+    ...c,
+    ledgerName: ledgerId == null && c.ledgerId != null ? refMaps.ledgerById.get(c.ledgerId)?.name : undefined,
+  }))
+  const rows = categories.filter((c) => !hidden.has(c.categoryId))
   const max = Math.max(1, ...rows.map((c) => Math.max(c.confirmed + c.planned, c.average, c.budget ?? 0)))
   const goTo = (categoryId: number | null) => {
     const q = new URLSearchParams({
@@ -303,49 +310,67 @@ function CategoryPanel({ s, ledgerId, refMaps }: { s: MonthlySummary; ledgerId: 
     navigate(`/transactions?${q}`)
   }
   return (
-    <Panel title="카테고리별 이번 달 vs 평균" sub={`막대 = 이번 달(옅은 부분은 예정), 세로선 = ${s.averageMonthsUsed}개월 평균`} flush>
-      <div className="table-wrap">
-        <table className="table">
-          <thead>
-            <tr>
-              <th>카테고리</th>
-              <th className="hide-sm" style={{ width: '36%' }}>
-                <span className="sr-only">비교 막대</span>
-              </th>
-              <th className="num">이번 달</th>
-              <th className="num">평균</th>
-              <th className="num">예산</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((c) => {
-              const total = c.confirmed + c.planned
-              const over = c.budget != null && total > c.budget
-              return (
-                <tr key={`${c.categoryId}`} className="clickable" onClick={() => goTo(c.categoryId)}>
-                  <td className="nowrap">
-                    {ledgerId == null && c.ledgerId != null && <span className="muted">{refMaps.ledgerById.get(c.ledgerId)?.name} · </span>}
-                    {c.name}
-                    {c.isFixed && <span className="badge" style={{ marginLeft: 6 }}>고정</span>}
-                  </td>
-                  <td className="hide-sm">
-                    <CompareBar confirmed={c.confirmed} planned={c.planned} average={c.average} max={max} />
-                  </td>
-                  <td className="num">
-                    {won(c.confirmed)}
-                    {c.planned !== 0 && <div className="small muted">+예정 {won(c.planned)}</div>}
-                  </td>
-                  <td className="num text-2">{won(c.average)}</td>
-                  <td className={`num ${over ? 'bad' : 'text-2'}`}>
-                    {c.budget != null ? won(c.budget) : '-'}
-                    {over && <div className="small">▲ {won(total - c.budget!)} 초과</div>}
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
+    <Panel
+      title="카테고리별 이번 달 vs 평균"
+      sub={`막대 = 이번 달(옅은 부분은 예정), 세로선 = ${s.averageMonthsUsed}개월 평균`}
+      actions={categories.length > 0 && (
+        <CategoryFilter
+          categories={categories.map(({ categoryId, name, ledgerName }) => ({
+            id: categoryId,
+            name: ledgerName ? `${ledgerName} · ${name}` : name,
+          }))}
+          hidden={hidden}
+          onChange={setHidden}
+        />
+      )}
+      flush
+    >
+      {rows.length === 0 ? (
+        <div className="empty">{categories.length ? '표시할 카테고리를 선택하세요.' : '표시할 지출 카테고리가 없습니다.'}</div>
+      ) : (
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>카테고리</th>
+                <th className="hide-sm" style={{ width: '36%' }}>
+                  <span className="sr-only">비교 막대</span>
+                </th>
+                <th className="num">이번 달</th>
+                <th className="num">평균</th>
+                <th className="num">예산</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((c) => {
+                const total = c.confirmed + c.planned
+                const over = c.budget != null && total > c.budget
+                return (
+                  <tr key={`${c.categoryId}`} className="clickable" onClick={() => goTo(c.categoryId)}>
+                    <td className="nowrap">
+                      {c.ledgerName && <span className="muted">{c.ledgerName} · </span>}
+                      {c.name}
+                      {c.isFixed && <span className="badge" style={{ marginLeft: 6 }}>고정</span>}
+                    </td>
+                    <td className="hide-sm">
+                      <CompareBar confirmed={c.confirmed} planned={c.planned} average={c.average} max={max} />
+                    </td>
+                    <td className="num">
+                      {won(c.confirmed)}
+                      {c.planned !== 0 && <div className="small muted">+예정 {won(c.planned)}</div>}
+                    </td>
+                    <td className="num text-2">{won(c.average)}</td>
+                    <td className={`num ${over ? 'bad' : 'text-2'}`}>
+                      {c.budget != null ? won(c.budget) : '-'}
+                      {over && <div className="small">▲ {won(total - c.budget!)} 초과</div>}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
     </Panel>
   )
 }
@@ -447,32 +472,6 @@ function PlannedPanel({ refMaps, ledgerId }: { refMaps: RefMaps; ledgerId: numbe
           </table>
         </div>
       )}
-    </Panel>
-  )
-}
-
-function HistoryPanel({ s, onSelect }: { s: MonthlySummary; onSelect: (m: string) => void }) {
-  const values = s.history.map((h) => h.spending)
-  const highlight = s.history.findIndex((h) => h.month === s.month)
-  const withData = s.history.filter((h) => h.spending !== 0)
-  const average = withData.length ? withData.reduce((a, h) => a + h.spending, 0) / withData.length : 0
-  return (
-    <Panel title="월별 소비 추이" sub="최근 12개월 · 막대를 누르면 그 달로 이동">
-      <ColumnChart
-        labels={s.history.map((h) => shortMonthLabel(h.month))}
-        values={values}
-        highlight={highlight >= 0 ? highlight : undefined}
-        reference={{ value: average, label: '12개월 평균' }}
-        titleFor={(i) => monthLabel(s.history[i].month)}
-        detailFor={(i) => {
-          const h = s.history[i]
-          const parts = [`고정 ${compactWon(h.fixedSpending)}`]
-          if (h.plannedSpending) parts.push(`예정 ${compactWon(h.plannedSpending)}`)
-          return parts.join(' · ')
-        }}
-        onSelect={(i) => onSelect(s.history[i].month)}
-        ariaLabel="최근 12개월 월별 소비 막대 차트"
-      />
     </Panel>
   )
 }

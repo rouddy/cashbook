@@ -10,6 +10,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import com.rouddy.cashbook.relay.smsCapture
 import com.rouddy.cashbook.relay.source.NotificationCaptureService
 
 /** 자동 입력에 필요한 권한·설정 상태 */
@@ -25,14 +26,12 @@ data class PermissionState(
     val batteryUnrestricted: Boolean,
 ) {
     companion object {
-        val SMS_PERMISSIONS = arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_MMS)
-
         private fun granted(context: Context, permission: String) =
             ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
         fun of(context: Context) = PermissionState(
-            receiveSms = granted(context, Manifest.permission.RECEIVE_SMS),
-            readSms = granted(context, Manifest.permission.READ_SMS) && granted(context, Manifest.permission.RECEIVE_MMS),
+            receiveSms = smsCapture?.let { granted(context, it.receivePermission) } == true,
+            readSms = smsCapture?.readPermissions?.all { granted(context, it) } == true,
             notificationAccess = NotificationCaptureService.isEnabled(context),
             postNotifications = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || granted(context, Manifest.permission.POST_NOTIFICATIONS),
             batteryUnrestricted = context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName),

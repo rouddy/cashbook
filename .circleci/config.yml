@@ -1,14 +1,15 @@
 version: 2.1
 
-# master 브랜치에 푸시할 때만 세 갈래를 병렬로 돌린다 (다른 브랜치·git 태그 푸시는 워크플로 없음).
+# master 브랜치에 푸시할 때만 네 갈래를 병렬로 돌린다 (다른 브랜치·git 태그 푸시는 워크플로 없음).
 #
 #   서버 이미지  server-image-amd64 · server-image-arm64 → server-image-manifest
 #               Docker Hub rouddy/cashbook:<version> (server/Cargo.toml, 태그 규칙은 k8s/docker/image_tag.sh).
 #               태그가 이미 있으면 빌드하지 않고 성공 — 새 이미지는 version을 올려야 나온다.
 #               다른 아키텍처를 QEMU로 컴파일하면 Rust 빌드가 매우 느려서, 아키텍처마다 그 아키텍처 머신에서
 #               빌드해 digest로만 올리고 마지막에 태그 하나(멀티 아키텍처 목록)로 묶는다.
-#   android-apk 서명한 릴리스 APK cashbook_<versionName>_<versionCode>.apk → 아티팩트 apk/
+#   android-apk 서명한 Play AAB와 문자 포함 직접 배포 APK → 아티팩트 bundle/, apk/
 #   web-zip     npm run build 결과(dist 안쪽) → cashbook_web_<package.json version>.zip → 아티팩트 web/
+#   cashbook-mcp-zip 제출 포털용 패키지 → cashbook_mcp_<plugin.json version>_submission.zip → 아티팩트 mcp/
 #
 # 프로젝트 환경 변수 (Project Settings → Environment Variables)
 #   DOCKERHUB_USERNAME, DOCKERHUB_TOKEN   Docker Hub 계정과 Read & Write 액세스 토큰
@@ -125,9 +126,9 @@ jobs:
             - gradle-v1-{{ checksum "android/gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "android/gradle/libs.versions.toml" }}
             - gradle-v1-
       - run:
-          name: 릴리스 APK 빌드
+          name: Play AAB와 문자 포함 APK 빌드
           working_directory: android
-          command: ./gradlew --no-daemon assembleRelease
+          command: ./gradlew --no-daemon -PenableSmsFlavor=true :app:bundlePlayRelease :app:assembleWithSmsRelease
       - save_cache:
           key: gradle-v1-{{ checksum "android/gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "android/gradle/libs.versions.toml" }}
           paths:
@@ -137,11 +138,13 @@ jobs:
           name: APK 모으기
           command: |
             mkdir -p /tmp/artifacts
-            cp android/app/build/outputs/apk/release/cashbook_*.apk /tmp/artifacts/
-            ls -l /tmp/artifacts
+            cp android/app/build/outputs/apk/withSms/release/cashbook_withSms_*.apk /tmp/artifacts/
       - store_artifacts:
           path: /tmp/artifacts
           destination: apk
+      - store_artifacts:
+          path: android/app/build/outputs/bundle/playRelease/app-play-release.aab
+          destination: bundle/app-play-release.aab
 
   web-zip:
     docker:
@@ -178,6 +181,23 @@ jobs:
           path: /tmp/artifacts
           destination: web
 
+  cashbook-mcp-zip:
+    docker:
+      - image: cimg/node:24.22
+    steps:
+      - checkout
+      - run:
+          name: Cashbook MCP 제출 포털용 ZIP 생성
+          command: |
+            version="$(node -p "require('./GPTPlugin/cashbook-mcp/plugin.json').version")"
+            mkdir -p /tmp/artifacts
+            git archive --format=zip --output="/tmp/artifacts/cashbook_mcp_${version}_submission.zip" \
+              HEAD:GPTPlugin/cashbook-mcp \
+              plugin.json mcp.json assets/cashbook.svg skills/card-benefit-briefing/SKILL.md
+      - store_artifacts:
+          path: /tmp/artifacts
+          destination: mcp
+
 workflows:
   build:
     when:
@@ -197,3 +217,4 @@ workflows:
             - server-image-arm64
       - android-apk
       - web-zip
+      - cashbook-mcp-zip

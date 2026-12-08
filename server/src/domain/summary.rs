@@ -171,12 +171,20 @@ pub struct DailyPoint {
 }
 
 #[derive(SimpleObject, Clone, Debug, PartialEq)]
+pub struct CategorySpending {
+    pub category_id: Option<i32>,
+    pub spending: i64,
+}
+
+#[derive(SimpleObject, Clone, Debug, PartialEq)]
 pub struct MonthPoint {
     pub month: YearMonth,
     pub spending: i64,
     pub planned_spending: i64,
     pub income: i64,
     pub fixed_spending: i64,
+    /// 지출 카테고리와 미분류의 월별 확정 순소비
+    pub category_spending: Vec<CategorySpending>,
 }
 
 #[derive(SimpleObject, Clone, Debug, PartialEq)]
@@ -279,8 +287,8 @@ pub fn monthly_summary(
     let mut confirmed: BTreeMap<YearMonth, Totals> = BTreeMap::new();
     let mut planned: BTreeMap<YearMonth, Totals> = BTreeMap::new();
     let mut active_months: BTreeMap<YearMonth, bool> = BTreeMap::new();
-    // (month, category) → 확정 합계
-    let mut cat_month: HashMap<(YearMonth, Option<i32>), i64> = HashMap::new();
+    // 월 → 카테고리별 확정 합계
+    let mut cat_month: HashMap<YearMonth, BTreeMap<Option<i32>, i64>> = HashMap::new();
     let mut daily_by_month: HashMap<YearMonth, Vec<i64>> = HashMap::new();
     let mut cur_categories: HashMap<Option<i32>, (i64, i64, i32)> = HashMap::new();
     let mut cur_methods: HashMap<Option<i32>, (i64, i64, i32)> = HashMap::new();
@@ -301,7 +309,7 @@ pub fn monthly_summary(
             confirmed.entry(ym).or_default().add(flow, tx.amount);
             active_months.insert(ym, true);
             if !is_transfer {
-                *cat_month.entry((ym, tx.category_id)).or_default() += tx.amount;
+                *cat_month.entry(ym).or_default().entry(tx.category_id).or_default() += tx.amount;
             }
             if matches!(flow, Flow::Spending { .. }) {
                 let days = daily_by_month.entry(ym).or_insert_with(|| vec![0; ym.days() as usize]);
@@ -384,7 +392,7 @@ pub fn monthly_summary(
         let average = if used.is_empty() {
             0.0
         } else {
-            used.iter().map(|m| cat_month.get(&(*m, cid)).copied().unwrap_or(0)).sum::<i64>() as f64 / n
+            used.iter().filter_map(|m| cat_month.get(m)?.get(&cid)).sum::<i64>() as f64 / n
         };
         // 보관된 카테고리와 미분류는 금액이 있을 때만 보여준다.
         let has_activity = conf != 0 || plan != 0 || count != 0 || average != 0.0;
@@ -522,12 +530,23 @@ pub fn monthly_summary(
         .map(|m| {
             let c = confirmed.get(&m).copied().unwrap_or_default();
             let p = planned.get(&m).copied().unwrap_or_default();
+            let category_spending = cat_month
+                .get(&m)
+                .into_iter()
+                .flatten()
+                .filter_map(|(&category_id, &spending)| {
+                    let category = category_id.and_then(|id| ctx.categories.get(&id));
+                    (spending != 0 && category.is_none_or(|c| c.kind == CategoryKind::Expense))
+                        .then_some(CategorySpending { category_id, spending })
+                })
+                .collect();
             MonthPoint {
                 month: m,
                 spending: c.spending,
                 planned_spending: p.spending,
                 income: c.income,
                 fixed_spending: c.fixed,
+                category_spending,
             }
         })
         .collect();
@@ -748,6 +767,42 @@ mod tests {
         let s = monthly_summary(&all, YearMonth::new(2026, 10).unwrap(), 6, 3, &txs);
         assert_eq!((s.spending, s.income, s.transfer_in, s.transfer_out), (70_000, 30_000, 0, 0));
         assert!(s.transfers.is_empty() && s.balance.is_none());
+    }
+
+    #[test]
+    fn history_breaks_down_confirmed_spending_by_category() {
+        let archived = category::Model { archived: true, ..cat(1, "예전 항목", CategoryKind::Expense, false, None) };
+        let categories = HashMap::from([
+            (1, archived),
+            (2, cat(2, "수입", CategoryKind::Income, false, None)),
+            (3, cat(3, "식비", CategoryKind::Expense, false, None)),
+        ]);
+        let ctx = SummaryContext {
+            categories: &categories,
+            payment_methods: &HashMap::new(),
+            ledger_id: Some(1),
+            plan_items: &[],
+        };
+        let txs = [
+            tx(1, (2026, 8, 14), 5000, Some(1), TxStatus::Confirmed, None),
+            tx(2, (2026, 8, 17), -2000, Some(1), TxStatus::Confirmed, None),
+            tx(3, (2026, 8, 22), 9000, Some(2), TxStatus::Confirmed, None),
+            tx(4, (2026, 10, 1), 1000, None, TxStatus::Confirmed, None),
+            tx(5, (2026, 10, 2), -1500, Some(3), TxStatus::Confirmed, None),
+            tx(6, (2026, 10, 3), 7000, Some(3), TxStatus::Planned, None),
+            tx(7, (2026, 10, 4), 8000, Some(3), TxStatus::Skipped, None),
+            transfer(8, (2026, 10, 5), 10_000, 2, 1, TxStatus::Confirmed),
+        ];
+        let s = monthly_summary(&ctx, YearMonth::new(2026, 10).unwrap(), 1, 3, &txs);
+        assert_eq!(s.history[0].category_spending, vec![CategorySpending { category_id: Some(1), spending: 3000 }]);
+        assert!(s.history[1].category_spending.is_empty());
+        assert_eq!(
+            s.history[2].category_spending,
+            vec![CategorySpending { category_id: None, spending: 1000 }, CategorySpending { category_id: Some(3), spending: -1500 }]
+        );
+        for h in &s.history {
+            assert_eq!(h.category_spending.iter().map(|c| c.spending).sum::<i64>(), h.spending);
+        }
     }
 
     #[test]

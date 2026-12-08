@@ -114,7 +114,7 @@ fun HistoryMenu(snackbar: SnackbarHostState) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text("기록 지우기") },
-            text = { Text("보내기를 기다리는 항목을 빼고 모두 지웁니다. 지운 문자가 다시 오면 다시 보냅니다.") },
+            text = { Text("보내기를 기다리는 항목을 빼고 모두 지웁니다. 기록을 지운 원문이 다시 들어오면 새로 처리합니다.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmClear = false
@@ -136,7 +136,7 @@ fun HistoryPane(contentPadding: PaddingValues) {
 
     if (records.isEmpty()) {
         Text(
-            "아직 받은 내역이 없습니다. 규칙에 맞는 문자·알림을 받으면 여기에 쌓입니다.",
+            "아직 받은 내역이 없습니다. 규칙에 맞는 메시지를 받으면 여기에 표시합니다.",
             Modifier.padding(contentPadding).padding(24.dp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

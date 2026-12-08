@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rouddy.cashbook.relay.Graph
+import com.rouddy.cashbook.relay.smsCapture
 import com.rouddy.cashbook.relay.data.ParseMode
 import com.rouddy.cashbook.relay.data.Rule
 import com.rouddy.cashbook.relay.data.SourceType
@@ -59,7 +60,7 @@ fun RulesPane(contentPadding: PaddingValues, onEdit: (Rule) -> Unit) {
     val config by Graph.store.configFlow.collectAsStateWithLifecycle(initialValue = null)
     var deleting by remember { mutableStateOf<Rule?>(null) }
     val current = config ?: return
-    val smsRules = current.rules.filter { it.source == SourceType.SMS }
+    val smsRules = if (smsCapture != null) current.rules.filter { it.source == SourceType.SMS } else emptyList()
     val notificationRules = current.rules.filter { it.source == SourceType.NOTIFICATION }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -71,11 +72,11 @@ fun RulesPane(contentPadding: PaddingValues, onEdit: (Rule) -> Unit) {
                 onEnabled = { on -> scope.launch { Graph.store.updateSettings { it.copy(enabled = on) } } },
             )
         }
-        if (current.rules.isEmpty()) {
+        if (smsRules.isEmpty() && notificationRules.isEmpty()) {
             item {
                 Text(
-                    "규칙이 없습니다. 아래 \"규칙 추가\"로 카드사 문자 번호나 결제 앱 알림을 등록하세요.\n" +
-                        "규칙에 맞는 문자/알림만 서버로 보냅니다.",
+                    if (smsCapture == null) "규칙 추가를 눌러 결제 알림을 받을 앱을 선택하세요."
+                    else "규칙이 없습니다. 아래 \"규칙 추가\"로 카드사 문자 번호나 결제 앱 알림을 등록하세요.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(24.dp),
@@ -108,7 +109,7 @@ fun AddRuleButton(onAdd: (SourceType) -> Unit) {
     var addMenu by remember { mutableStateOf(false) }
     Box {
         ExtendedFloatingActionButton(
-            onClick = { addMenu = true },
+            onClick = { if (smsCapture == null) onAdd(SourceType.NOTIFICATION) else addMenu = true },
             icon = { Icon(Icons.Default.Add, contentDescription = null) },
             text = { Text("규칙 추가") },
         )
@@ -140,7 +141,7 @@ private fun AutoUploadCard(enabled: Boolean, onEnabled: (Boolean) -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text("자동 업로드", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    if (enabled) "규칙에 맞는 문자·알림을 받으면 바로 보냅니다" else "꺼져 있음 — 받은 문자·알림을 처리하지 않습니다",
+                    if (enabled) "규칙에 맞는 원문을 가계부 서버로 보냅니다" else "자동 업로드가 꺼져 있습니다",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -175,7 +176,7 @@ private fun Rule.summary(): String {
         ParseMode.SERVER -> "서버 해석"
     }
     val extras = listOfNotNull(
-        if (cancel) "취소 문자" else null,
+        if (cancel) "취소/환불" else null,
         card.trim().takeIf(String::isNotEmpty)?.let { "카드 $it" },
         cardMappings.size.takeIf { it > 0 && parseMode != ParseMode.SERVER }?.let { "카드별 결제수단 ${it}개" },
     )

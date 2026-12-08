@@ -42,7 +42,7 @@ fun sameName(a: String?, b: String?): Boolean {
 }
 
 /**
- * 가계부에서 받은 목록에서 고르는 칸. [choices]가 null이면(서버 미설정·연결 실패) 직접 입력한다.
+ * 가계부에서 받은 목록에서 고르는 칸. [choices]가 null이면(토큰 미등록·연결 실패) 직접 입력한다.
  * [value]가 있는데 [selected]가 없으면 가계부에 없는 값으로 표시한다.
  */
 @OptIn(ExperimentalMaterial3Api::class)

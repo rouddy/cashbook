@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">가계부 자동 입력 (문자 포함)</string>
+    <string name="notification_service_label">가계부 자동 입력 (문자 포함판 알림 읽기)</string>
+</resources>

@@ -110,8 +110,7 @@ class EntryViewModel : ViewModel() {
                 loadError = null
             } catch (e: BookException) {
                 loadError = e
-                // 다른 서버·토큰으로 바뀌었으면 이전 목록으로 입력하지 않게 한다
-                if (e.fixInSettings) ref = null
+                if (e.needsToken) ref = null
             } finally {
                 loading = false
             }
@@ -198,7 +197,7 @@ class EntryViewModel : ViewModel() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EntryScreen(onOpenSettings: () -> Unit) {
+fun EntryScreen(onOpenTokenSettings: () -> Unit) {
     val vm: EntryViewModel = viewModel()
     val snackbar = remember { SnackbarHostState() }
     LifecycleResumeEffect(Unit) {
@@ -234,7 +233,7 @@ fun EntryScreen(onOpenSettings: () -> Unit) {
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            vm.loadError?.let { BookErrorCard(it, onRetry = vm::loadRef, onOpenSettings = onOpenSettings) }
+            vm.loadError?.let { BookErrorCard(it, onRetry = vm::loadRef, onOpenTokenSettings = onOpenTokenSettings) }
             if (ref == null) {
                 if (vm.loading) CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(24.dp))
                 return@Column

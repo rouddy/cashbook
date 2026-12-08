@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 문자 없는 기기(태블릿)에서도 앱 알림 규칙은 쓸 수 있다 -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+
+    <!-- 문자(SMS) 수신 -->
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <!-- 장문(LMS/MMS) 수신 알림 + 받은 메시지 읽기 (장문 본문, 보낸 번호 목록, 샘플) -->
+    <uses-permission android:name="android.permission.RECEIVE_MMS" />
+    <uses-permission android:name="android.permission.READ_SMS" />
+
+    <application>
+        <receiver
+            android:name=".source.SmsReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".source.MmsReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_WAP_PUSH">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.WAP_PUSH_RECEIVED" />
+                <data android:mimeType="application/vnd.wap.mms-message" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

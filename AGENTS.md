@@ -1,6 +1,13 @@
-# CLAUDE.md
+# AGENTS.md
 
 이 저장소에서 작업할 때의 안내. 사용자 문서는 `README.md`.
+
+## 작업 관리
+
+- 할 일 목록, 진행 상황, 다음 작업을 확인할 때는 `monday_com` MCP로 Cashbook 워크스페이스의 `Tasks` 보드(ID `5032842173`)를 먼저 조회한다. 다음 작업을 고를 때는 상태, 우선순위, 일정을 확인한다.
+- 특정 작업을 시작하기 전에 항목 링크나 ID가 있으면 해당 항목을 조회하고, 없으면 `Tasks` 보드에서 제목이나 키워드로 찾는다. 일치하는 항목이 있으면 상태, 메모, 최근 업데이트를 확인해 작업 범위에 반영한다.
+- 진행 중 새 작업이 필요해지면 같은 보드에서 기존 항목을 먼저 검색한다. 찾은 항목은 링크를 공유하고, 없으면 새 작업 후보로 보고한다. 사용자가 등록을 요청하면 보드에 항목을 추가한다.
+- 조회 결과를 공유할 때는 항목 제목, 상태, 링크를 포함한다. MCP 조회에 실패하면 확인할 수 없었던 내용을 알린다.
 
 ## 구성
 
@@ -8,8 +15,8 @@
 - `web/` — React 19 + TypeScript + Vite. `npm run build` 결과(`web/dist`)를 Rocket이 `/`에서 서빙(SPA fallback).
 - `tools/` — 스프레드시트 xlsx → `import/normalized.json` 변환(Python, openpyxl). `import/`는 개인 금융 데이터라 git 제외.
 - `k8s/` — 서버 이미지(`docker/`, 저장소 루트 컨텍스트 + 허용 목록 dockerignore, Docker Hub `rouddy/cashbook`에 `docker/build_and_push.sh`로 amd64+arm64 푸시 — 태그는 master면 Cargo `version`, 그 밖은 `version-<short sha>`), 앱 kustomization(`app/`), 데이터 PVC(`setup/`, 앱과 분리), 웹 빌드 PVC 업로드·DB 백업/복원 스크립트. SQLite라 replicas 1 + Recreate 고정. 공개 주소 `https://cashbook.ster.pe.kr`(Traefik Ingress + cert-manager Let's Encrypt, `app/traefik` 컴포넌트가 HTTP→HTTPS). 사용법은 `k8s/README.md`.
-- `.circleci/config.yml` — master 푸시에서만 병렬: 서버 이미지(태그 규칙 `k8s/docker/image_tag.sh`, Docker Hub에 태그가 있으면 건너뜀, amd64·arm64 네이티브 빌드 → digest를 태그 하나로 묶음), 서명한 릴리스 APK, 웹 dist zip(`cashbook_web_<package.json version>.zip`)을 아티팩트로.
-- `android/` — 카드 승인 문자·앱 알림을 규칙(보내는 번호/앱 + 형식 템플릿)으로 골라 `/api/ingest`로 올리는 앱 + 하단 메뉴의 대시보드·수동 입력·최근 내역(가계부 GraphQL, 자동 입력과 같은 토큰)·설정(서버/권한/규칙/업로드 기록 탭). Kotlin + Compose, AGP 9(내장 Kotlin, KGP는 루트에서 `kotlin-android` apply false로 버전 고정), DataStore(JSON) + WorkManager, 화면 선택 상태는 SharedPreferences(`UiPrefs`). 구조·형식 문법은 `android/README.md`.
+- `.circleci/config.yml` — master 푸시에서만 병렬로 서버 이미지를 빌드하고(태그 규칙 `k8s/docker/image_tag.sh`, Docker Hub에 태그가 있으면 건너뜀, amd64·arm64 네이티브 빌드 → digest를 태그 하나로 묶음), 서명한 Play AAB·문자 포함 APK, 웹 dist ZIP(`cashbook_web_<package.json version>.zip`), Cashbook MCP 제출 포털용 ZIP(`cashbook_mcp_<plugin.json version>_submission.zip`)을 아티팩트로 저장한다.
+- `android/` — 결제 앱 알림과 직접 배포판의 카드 승인 문자를 규칙(보내는 번호/앱 + 형식 템플릿)으로 골라 `/api/ingest`로 올리는 앱 + 하단 메뉴의 대시보드·수동 입력·최근 내역(가계부 GraphQL, 자동 입력과 같은 토큰)·설정(API 토큰/권한/규칙/업로드 기록 탭). API 요청은 `https://cashbook.ster.pe.kr`로 보낸다. Kotlin + Compose, AGP 9(내장 Kotlin, KGP는 루트에서 `kotlin-android` apply false로 버전 고정), DataStore(JSON) + WorkManager, 화면 선택 상태는 SharedPreferences(`UiPrefs`). 구조·형식 문법은 `android/README.md`.
 
 ## 명령
 
@@ -20,7 +27,7 @@ cd server && cargo run -- copy-db <원본 URL> <대상 URL>   # SQLite ↔ MySQL
 cd server && cargo test
 cd web && npm run dev | npm run build | npx tsc -b | npx oxlint
 cd web && npm run e2e                           # 테스트용 DB 사본 서버(8001) 필요 — README 참고, 실제 DB로 돌리지 말 것
-cd android && ./gradlew testDebugUnitTest lintDebug assembleDebug   # 에뮬레이터 시험은 android/README.md (adb reverse로 8001 사본 서버, installDebug 대신 adb -s로 에뮬레이터에만 설치)
+cd android && ./gradlew testPlayDebugUnitTest lintPlayDebug assemblePlayDebug   # 에뮬레이터에서 테스트 계정으로 시험하는 방법은 android/README.md
 ```
 
 ## 서버 구조

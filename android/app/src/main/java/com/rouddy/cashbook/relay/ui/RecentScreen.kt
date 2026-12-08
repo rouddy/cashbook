@@ -178,8 +178,7 @@ class RecentViewModel : ViewModel() {
             } catch (e: BookException) {
                 if (gen == generation) {
                     error = e
-                    // 다른 서버·토큰으로 바뀌었으면 이전 목록을 보이지 않는다
-                    if (e.fixInSettings) {
+                    if (e.needsToken) {
                         items.clear()
                         loaded = false
                     }
@@ -275,7 +274,7 @@ class RecentViewModel : ViewModel() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RecentScreen(onOpenSettings: () -> Unit) {
+fun RecentScreen(onOpenTokenSettings: () -> Unit) {
     val vm: RecentViewModel = viewModel()
     val snackbar = remember { SnackbarHostState() }
     LifecycleResumeEffect(Unit) {
@@ -303,7 +302,7 @@ fun RecentScreen(onOpenSettings: () -> Unit) {
             }
             HorizontalDivider()
             PullToRefreshBox(isRefreshing = vm.refreshing, onRefresh = vm::refresh, modifier = Modifier.fillMaxSize()) {
-                RecentList(vm, onOpenSettings, onSelect = vm::select)
+                RecentList(vm, onOpenTokenSettings, onSelect = vm::select)
             }
         }
     }
@@ -312,7 +311,7 @@ fun RecentScreen(onOpenSettings: () -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RecentList(vm: RecentViewModel, onOpenSettings: () -> Unit, onSelect: (Tx) -> Unit) {
+private fun RecentList(vm: RecentViewModel, onOpenTokenSettings: () -> Unit, onSelect: (Tx) -> Unit) {
     val listState = rememberLazyListState()
     // 끝에서 다섯 줄 안쪽까지 내려오면 다음 쪽을 읽는다
     LaunchedEffect(listState, vm) {
@@ -337,7 +336,7 @@ private fun RecentList(vm: RecentViewModel, onOpenSettings: () -> Unit, onSelect
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
         vm.error?.let { e ->
             item {
-                BookErrorCard(e, onRetry = vm::refresh, onOpenSettings = onOpenSettings, modifier = Modifier.padding(16.dp))
+                BookErrorCard(e, onRetry = vm::refresh, onOpenTokenSettings = onOpenTokenSettings, modifier = Modifier.padding(16.dp))
             }
         }
         if (vm.loaded && vm.items.isEmpty()) {
@@ -345,7 +344,7 @@ private fun RecentList(vm: RecentViewModel, onOpenSettings: () -> Unit, onSelect
                 Text(
                     when {
                         vm.filter.uncategorizedOnly -> if (vm.filter.autoOnly) "항목이 없는 자동 입력 거래가 없습니다." else "항목이 없는 거래가 없습니다."
-                        vm.filter.autoOnly -> "자동 입력된 거래가 없습니다. 설정 → 규칙에서 카드 문자·앱 알림 규칙을 만드세요."
+                        vm.filter.autoOnly -> "자동 입력된 거래가 없습니다. 설정 → 규칙에서 자동 입력 규칙을 만드세요."
                         else -> "거래가 없습니다."
                     },
                     style = MaterialTheme.typography.bodyMedium,

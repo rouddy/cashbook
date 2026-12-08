@@ -52,7 +52,7 @@ object RecentRoute
 object SettingsRoute
 
 @Serializable
-data class RuleRoute(val id: String? = null, val source: String = SourceType.SMS.name)
+data class RuleRoute(val id: String? = null, val source: String = SourceType.NOTIFICATION.name)
 
 /** 하단 메뉴로 오가는 화면 */
 private enum class TopLevel(val route: Any, val routeClass: KClass<*>, val label: String, val icon: ImageVector) {
@@ -74,7 +74,7 @@ private fun NavHostController.goTo(top: TopLevel) {
 @Composable
 fun AppNav(openHistoryRequest: Int) {
     val nav = rememberNavController()
-    var settingsTab by rememberSaveable { mutableStateOf(SettingsTab.SERVER) }
+    var settingsTab by rememberSaveable { mutableStateOf(SettingsTab.API_TOKEN) }
     val entry by nav.currentBackStackEntryAsState()
     val current = TopLevel.entries.firstOrNull { top -> entry?.destination?.hierarchy?.any { it.hasRoute(top.routeClass) } == true }
     val config by Graph.store.configFlow.collectAsStateWithLifecycle(initialValue = null)
@@ -122,9 +122,9 @@ fun AppNav(openHistoryRequest: Int) {
             startDestination = DashboardRoute,
             modifier = Modifier.padding(padding).consumeWindowInsets(padding),
         ) {
-            composable<DashboardRoute> { DashboardScreen(onOpenSettings = { openSettings(SettingsTab.SERVER) }) }
-            composable<EntryRoute> { EntryScreen(onOpenSettings = { openSettings(SettingsTab.SERVER) }) }
-            composable<RecentRoute> { RecentScreen(onOpenSettings = { openSettings(SettingsTab.SERVER) }) }
+            composable<DashboardRoute> { DashboardScreen(onOpenTokenSettings = { openSettings(SettingsTab.API_TOKEN) }) }
+            composable<EntryRoute> { EntryScreen(onOpenTokenSettings = { openSettings(SettingsTab.API_TOKEN) }) }
+            composable<RecentRoute> { RecentScreen(onOpenTokenSettings = { openSettings(SettingsTab.API_TOKEN) }) }
             composable<SettingsRoute> {
                 SettingsScreen(
                     tab = settingsTab,

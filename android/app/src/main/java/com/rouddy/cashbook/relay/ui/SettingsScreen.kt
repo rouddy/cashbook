@@ -44,12 +44,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rouddy.cashbook.relay.Graph
+import com.rouddy.cashbook.relay.R
 import com.rouddy.cashbook.relay.data.AppConfig
 import com.rouddy.cashbook.relay.data.Rule
 import com.rouddy.cashbook.relay.data.SourceType
@@ -60,15 +63,15 @@ import kotlinx.coroutines.launch
 
 /** 설정 화면의 탭 (예전 첫 화면의 내용을 나눠 담는다) */
 enum class SettingsTab(val label: String) {
-    SERVER("서버"),
+    API_TOKEN("API 토큰"),
     PERMISSIONS("권한"),
     RULES("규칙"),
     HISTORY("업로드 기록"),
 }
 
 /** 설정 탭·하단 메뉴에 띄울 알림 표시 */
-data class SettingsAlerts(val serverMissing: Boolean, val permissionMissing: Boolean, val failed: Int) {
-    val any: Boolean get() = serverMissing || permissionMissing || failed > 0
+data class SettingsAlerts(val tokenMissing: Boolean, val permissionMissing: Boolean, val failed: Int) {
+    val any: Boolean get() = tokenMissing || permissionMissing || failed > 0
 }
 
 @Composable
@@ -76,8 +79,8 @@ fun rememberSettingsAlerts(config: AppConfig?): SettingsAlerts {
     val records by Graph.store.recordsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val (permissions, _) = rememberPermissionState()
     return SettingsAlerts(
-        serverMissing = config != null && config.settings.serverUrl.isBlank(),
-        permissionMissing = PermissionNeeds.of(config).missing(permissions),
+        tokenMissing = config != null && config.settings.token.isBlank(),
+        permissionMissing = PermissionNeeds.of(config).missing(permissions, Graph.prefs.notificationConsent),
         failed = records.count { it.status == UploadStatus.FAILED },
     )
 }
@@ -93,7 +96,7 @@ fun SettingsScreen(
     val snackbar = remember { SnackbarHostState() }
     val config by Graph.store.configFlow.collectAsStateWithLifecycle(initialValue = null)
     val alerts = rememberSettingsAlerts(config)
-    // 탭을 오가도 입력 중인 서버 주소·스크롤 위치를 잃지 않게 탭마다 상태를 따로 둔다
+    // 탭을 오가도 입력 중인 값·스크롤 위치를 잃지 않게 탭마다 상태를 따로 둔다
     val tabState = rememberSaveableStateHolder()
 
     Scaffold(
@@ -110,7 +113,7 @@ fun SettingsScreen(
                             onClick = { onTabChange(t) },
                             text = {
                                 val badge = when (t) {
-                                    SettingsTab.SERVER -> alerts.serverMissing
+                                    SettingsTab.API_TOKEN -> alerts.tokenMissing
                                     SettingsTab.PERMISSIONS -> alerts.permissionMissing
                                     SettingsTab.HISTORY -> alerts.failed > 0
                                     SettingsTab.RULES -> false
@@ -135,7 +138,7 @@ fun SettingsScreen(
     ) { padding ->
         tabState.SaveableStateProvider(tab.name) {
             when (tab) {
-                SettingsTab.SERVER -> ServerPane(padding, snackbar)
+                SettingsTab.API_TOKEN -> ApiTokenPane(padding, snackbar)
                 SettingsTab.PERMISSIONS -> PermissionsPane(padding, config)
                 SettingsTab.RULES -> RulesPane(padding, onEditRule)
                 SettingsTab.HISTORY -> HistoryPane(padding)
@@ -144,13 +147,13 @@ fun SettingsScreen(
     }
 }
 
-/** 설정 → 서버: 가계부 주소와 API 토큰 */
 @Composable
-private fun ServerPane(contentPadding: PaddingValues, snackbar: SnackbarHostState) {
+private fun ApiTokenPane(contentPadding: PaddingValues, snackbar: SnackbarHostState) {
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
     val scope = rememberCoroutineScope()
     var loaded by rememberSaveable { mutableStateOf(false) }
-    var url by rememberSaveable { mutableStateOf("") }
     var token by rememberSaveable { mutableStateOf("") }
     var showToken by rememberSaveable { mutableStateOf(false) }
     var checking by remember { mutableStateOf(false) }
@@ -158,22 +161,18 @@ private fun ServerPane(contentPadding: PaddingValues, snackbar: SnackbarHostStat
 
     LaunchedEffect(Unit) {
         if (!loaded) {
-            val settings = Graph.store.config().settings
-            url = settings.serverUrl
-            token = settings.token
+            token = Graph.store.config().settings.token
             loaded = true
         }
     }
 
     fun save() = scope.launch {
-        val before = Graph.store.config().settings
-        val newUrl = url.trim().trimEnd('/')
+        val previousToken = Graph.store.config().settings.token
         val newToken = token.trim()
-        Graph.store.updateSettings { it.copy(serverUrl = newUrl, token = newToken) }
-        // 대시보드·수동 입력·최근 내역이 새 서버(토큰)로 다시 읽는다
-        if (before.serverUrl != newUrl || before.token != newToken) Graph.book.reset()
+        Graph.store.updateSettings { it.copy(token = newToken) }
+        if (previousToken != newToken) Graph.book.reset()
         val failed = Graph.store.records().count { it.status == UploadStatus.FAILED }
-        if (failed > 0) {
+        if (newToken.isNotEmpty() && failed > 0) {
             val action = snackbar.showSnackbar("저장했습니다. 실패한 ${failed}건이 있습니다", actionLabel = "다시 보내기")
             if (action == SnackbarResult.ActionPerformed) Ingestor.resendFailed(context)
         } else {
@@ -187,19 +186,6 @@ private fun ServerPane(contentPadding: PaddingValues, snackbar: SnackbarHostStat
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         OutlinedTextField(
-            value = url,
-            onValueChange = {
-                url = it
-                checkResult = null
-            },
-            label = { Text("서버 주소") },
-            placeholder = { Text("https://cash.example.com") },
-            supportingText = { Text("가계부 웹 주소. http는 localhost(adb reverse)·에뮬레이터(10.0.2.2)만 됩니다.") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
             value = token,
             onValueChange = {
                 token = it
@@ -209,10 +195,10 @@ private fun ServerPane(contentPadding: PaddingValues, snackbar: SnackbarHostStat
             placeholder = { Text("cb_...") },
             supportingText = {
                 Text(
-                    "가계부 웹 설정 → API 토큰에서 발급합니다. 자동 입력과 대시보드·수동 입력·최근 내역에 같은 토큰을 씁니다. " +
-                        "서버에 비밀번호가 없으면 비워 둡니다.",
+                    "가계부 웹 설정 → API 토큰에서 발급합니다. 자동 입력과 대시보드·수동 입력·최근 내역에 같은 토큰을 씁니다.",
                 )
             },
+            enabled = !checking,
             singleLine = true,
             visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -223,15 +209,18 @@ private fun ServerPane(contentPadding: PaddingValues, snackbar: SnackbarHostStat
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(
-                enabled = !checking && url.isNotBlank(),
+                enabled = !checking && token.isNotBlank(),
                 onClick = {
                     scope.launch {
                         checking = true
-                        checkResult = CashbookApi(url, token).check()
+                        checkResult = CashbookApi(token).options().fold(
+                            onSuccess = { true to "API 토큰을 확인했습니다" },
+                            onFailure = { false to (it.message ?: "API 토큰을 확인하지 못했습니다") },
+                        )
                         checking = false
                     }
                 },
-            ) { Text("연결 확인") }
+            ) { Text("토큰 확인") }
             OutlinedButton(enabled = !checking, onClick = { save() }) { Text("저장") }
             if (checking) CircularProgressIndicator(Modifier.size(24.dp))
         }
@@ -241,11 +230,17 @@ private fun ServerPane(contentPadding: PaddingValues, snackbar: SnackbarHostStat
         Row(verticalAlignment = Alignment.Top) {
             Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(top = 2.dp).size(16.dp))
             Text(
-                "  토큰과 받은 문자 기록은 이 기기 앱 저장소에만 두고 백업에서 제외합니다. " +
-                    "연결 확인은 빈 요청을 자동 입력 API로 보내 인증을 확인하고, GraphQL 읽기도 되는지 봅니다. 거래는 만들지 않습니다.",
+                "  이 기기에 저장한 API 토큰과 업로드 기록은 백업에서 제외합니다.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        TextButton(onClick = {
+            try {
+                uriHandler.openUri(privacyPolicyUrl)
+            } catch (_: IllegalArgumentException) {
+                scope.launch { snackbar.showSnackbar("브라우저에서 열어 주세요. $privacyPolicyUrl") }
+            }
+        }) { Text("개인정보처리방침") }
     }
 }

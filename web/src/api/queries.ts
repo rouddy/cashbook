@@ -49,7 +49,7 @@ export const SUMMARY_QUERY = `query Summary($month: YearMonth!, $ledgerId: Int, 
     transfers { ledgerId incoming confirmed planned count }
     members { member spending planned allowance remaining }
     daily { day date spending cumulative projectedCumulative averageCumulative }
-    history { month spending plannedSpending income fixedSpending }
+    history { month spending plannedSpending income fixedSpending categorySpending { categoryId spending } }
   }
 }`
 

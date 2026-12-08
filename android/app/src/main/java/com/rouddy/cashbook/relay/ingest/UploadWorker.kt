@@ -26,9 +26,9 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val payload = record.payload
         if (record.status != UploadStatus.PENDING || payload == null) return Result.success()
 
-        val settings = store.config().settings
+        val token = store.config().settings.token
         val attempt = runAttemptCount + 1
-        when (val outcome = CashbookApi(settings).ingest(payload)) {
+        when (val outcome = CashbookApi(token).ingest(payload)) {
             is CashbookApi.Outcome.Ok -> {
                 val (duplicate, result) = CashbookApi.parseResult(outcome.body)
                 store.updateRecord(id) {
