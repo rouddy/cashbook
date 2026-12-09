@@ -3,9 +3,10 @@ import { Link, useNavigate } from 'react-router-dom'
 
 import { useGql, useMutate, useRefData, type RefMaps } from '../api/hooks'
 import { CARDS_MONTHLY_QUERY, CONFIRM_TX, FUNDS_QUERY, SKIP_TX, SUMMARY_QUERY, TRANSACTIONS_QUERY } from '../api/queries'
-import type { AvailableFunds, CardMonthReport, MonthlySummary, Transaction, TransactionPage } from '../api/types'
+import type { AvailableFunds, CardMonthReport, DashboardSummary, MonthlySummary, Transaction, TransactionPage } from '../api/types'
 import BalanceRows from '../components/BalanceRows'
 import LineChart from '../components/charts/LineChart'
+import CategoryFilter from '../components/dashboard/CategoryFilter'
 import SpendingHistory from '../components/dashboard/SpendingHistory'
 import { Delta, ErrorBox, Loading, Meter, Panel, PerformanceMeter, PlannedSwatch, StatTile } from '../components/Common'
 import LedgerTabs from '../components/LedgerTabs'
@@ -26,10 +27,10 @@ export default function Dashboard() {
   const ledgerId = ledgerParam === 'default' ? ref?.defaultLedger?.id ?? null : ledgerParam === 'all' ? null : Number(ledgerParam)
   const ledgerValue = ledgerId == null ? '' : String(ledgerId)
 
-  const summary = useGql<{ monthlySummary: MonthlySummary }>(
+  const summary = useGql<{ monthlySummary: DashboardSummary }>(
     ['summary', month, ledgerId, avg],
     SUMMARY_QUERY,
-    { month, ledgerId, averageMonths: Number(avg), historyMonths: 12 },
+    { month, ledgerId, averageMonths: Number(avg), historyMonths: 12, includeDailyBreakdown: true },
     { enabled: !!ref },
   )
   const funds = useGql<{ availableFunds: AvailableFunds }>(['funds'], FUNDS_QUERY)
@@ -63,7 +64,7 @@ export default function Dashboard() {
         <div className={`stack ${summary.isFetching ? 'refetching' : ''}`}>
           <Kpis s={s} />
           <div className="grid-2">
-            <DailyPanel s={s} />
+            <DailyPanel key={s.ledgerId ?? 'all'} s={s} refMaps={ref} />
             <FundsPanel funds={funds.data?.availableFunds} error={funds.error} refMaps={ref} />
           </div>
           <div className="grid-2">
@@ -129,34 +130,73 @@ function Kpis({ s }: { s: MonthlySummary }) {
   )
 }
 
-function DailyPanel({ s }: { s: MonthlySummary }) {
+function filterDaily(s: DashboardSummary, hidden: ReadonlySet<number | null>) {
+  const selected = s.dailyByCategory.filter(({ categoryId }) => !hidden.has(categoryId))
+  if (selected.length === s.dailyByCategory.length) return s.daily
+
+  let cumulative = 0
+  let projectedCumulative = 0
+  let comparison = 0
+  return s.daily.map((point, i) => {
+    let spending = 0
+    let planned = 0
+    for (const { days } of selected) {
+      spending += days[i].spending
+      planned += days[i].planned
+      comparison += days[i].comparisonSpending
+    }
+    cumulative += spending
+    projectedCumulative += spending + planned
+    const averageCumulative = s.averageMonthsUsed ? comparison / s.averageMonthsUsed : 0
+    return { ...point, spending, cumulative, projectedCumulative, averageCumulative }
+  })
+}
+
+function DailyPanel({ s, refMaps }: { s: DashboardSummary; refMaps: RefMaps }) {
   const [asTable, setAsTable] = useState(false)
+  const [hidden, setHidden] = useState<Set<number | null>>(new Set())
+  const ids = new Set(s.categories.filter((c) => c.kind === 'EXPENSE').map((c) => c.categoryId))
+  for (const { categoryId } of s.dailyByCategory) ids.add(categoryId)
+  const categories = [...ids].map((id) => {
+    const category = id == null ? undefined : refMaps.categoryById.get(id)
+    const ledger = s.ledgerId == null && category ? refMaps.ledgerById.get(category.ledgerId) : undefined
+    const name = category?.name ?? '미분류'
+    return { id, name: ledger ? `${ledger.name} · ${name}` : name }
+  })
+  const showDaily = categories.length === 0 || categories.some(({ id }) => !hidden.has(id))
+  const daily = filterDaily(s, hidden)
+
   const today = localToday()
   const isCurrent = s.month === currentMonth()
   const isFuture = s.month > currentMonth()
-  const todayIdx = isCurrent ? Number(today.slice(8, 10)) - 1 : isFuture ? -1 : s.daily.length - 1
-  const labels = s.daily.map((d) => `${d.day}일`)
-  const confirmed = s.daily.map((d, i) => (i <= todayIdx ? d.cumulative : null))
-  const hasPlanned = s.plannedSpending !== 0
+  const todayIdx = isCurrent ? Number(today.slice(8, 10)) - 1 : isFuture ? -1 : daily.length - 1
+  const labels = daily.map((d) => `${d.day}일`)
+  const confirmed = daily.map((d, i) => (i <= todayIdx ? d.cumulative : null))
+  const hasPlanned = daily.some((d) => d.projectedCumulative !== d.cumulative)
   const series = [
-    { key: 'avg', name: `${s.averageMonthsUsed}개월 평균`, values: s.daily.map((d) => d.averageCumulative), color: 'var(--series-context)', endLabel: true },
+    { key: 'avg', name: `${s.averageMonthsUsed}개월 평균`, values: daily.map((d) => d.averageCumulative), color: 'var(--series-context)', endLabel: true },
     ...(hasPlanned
-      ? [{ key: 'proj', name: '예정 포함', values: s.daily.map((d) => d.projectedCumulative), color: 'var(--accent)', opacity: 0.45, endLabel: true }]
+      ? [{ key: 'proj', name: '예정 포함', values: daily.map((d) => d.projectedCumulative), color: 'var(--accent)', opacity: 0.45, endLabel: true }]
       : []),
     { key: 'cur', name: '이번 달 소비', values: confirmed, color: 'var(--accent)', area: true, endLabel: true },
   ]
-  const n = s.daily.length
+  const n = daily.length
   return (
     <Panel
       title="일별 누적 소비"
       sub={`소비 합계 기준 (수입·장부 이체 제외) · ${monthLabel(s.month)}`}
       actions={
-        <button className="btn sm ghost" onClick={() => setAsTable((v) => !v)}>
-          {asTable ? '차트로 보기' : '표로 보기'}
-        </button>
+        <div className="category-filter-actions">
+          {categories.length > 0 && <CategoryFilter categories={categories} hidden={hidden} onChange={setHidden} />}
+          <button type="button" className="btn sm ghost" onClick={() => setAsTable((v) => !v)}>
+            {asTable ? '차트로 보기' : '표로 보기'}
+          </button>
+        </div>
       }
     >
-      {asTable ? (
+      {!showDaily ? (
+        <div className="empty">표시할 카테고리를 선택하세요.</div>
+      ) : asTable ? (
         <div className="table-wrap" style={{ maxHeight: 300, overflowY: 'auto' }}>
           <table className="table">
             <thead>
@@ -169,7 +209,7 @@ function DailyPanel({ s }: { s: MonthlySummary }) {
               </tr>
             </thead>
             <tbody>
-              {s.daily.map((d) => (
+              {daily.map((d) => (
                 <tr key={d.day}>
                   <td>{shortDate(d.date)}</td>
                   <td className="num">{won(d.spending)}</td>
@@ -187,7 +227,7 @@ function DailyPanel({ s }: { s: MonthlySummary }) {
           series={series}
           height={250}
           xTicks={[0, 9, 19, n - 1].filter((i) => i < n)}
-          titleFor={(i) => shortDate(s.daily[i].date)}
+          titleFor={(i) => shortDate(daily[i].date)}
           ariaLabel={`${monthLabel(s.month)} 일별 누적 소비와 평균 비교`}
         />
       )}
