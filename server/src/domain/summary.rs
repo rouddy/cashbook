@@ -170,6 +170,20 @@ pub struct DailyPoint {
     pub average_cumulative: f64,
 }
 
+#[derive(SimpleObject, Clone, Copy, Debug, Default, PartialEq)]
+pub struct DailyAmounts {
+    pub spending: i64,
+    pub planned: i64,
+    /// 비교 기간의 같은 날짜 확정 소비 합계 (평균으로 나누기 전).
+    pub comparison_spending: i64,
+}
+
+#[derive(SimpleObject, Clone, Debug, PartialEq)]
+pub struct DailyCategorySpending {
+    pub category_id: Option<i32>,
+    pub days: Vec<DailyAmounts>,
+}
+
 #[derive(SimpleObject, Clone, Debug, PartialEq)]
 pub struct CategorySpending {
     pub category_id: Option<i32>,
@@ -232,6 +246,7 @@ pub struct MonthlySummary {
     pub transfers: Vec<TransferSummary>,
     pub members: Vec<MemberSummary>,
     pub daily: Vec<DailyPoint>,
+    pub daily_by_category: Vec<DailyCategorySpending>,
     pub history: Vec<MonthPoint>,
 }
 
@@ -289,13 +304,14 @@ pub fn monthly_summary(
     let mut active_months: BTreeMap<YearMonth, bool> = BTreeMap::new();
     // 월 → 카테고리별 확정 합계
     let mut cat_month: HashMap<YearMonth, BTreeMap<Option<i32>, i64>> = HashMap::new();
-    let mut daily_by_month: HashMap<YearMonth, Vec<i64>> = HashMap::new();
+    let mut daily_by_category: BTreeMap<Option<i32>, Vec<DailyAmounts>> = BTreeMap::new();
+    let day_count = month.days() as usize;
+    let comparison_start = month.add_months(-(average_months as i32));
     let mut cur_categories: HashMap<Option<i32>, (i64, i64, i32)> = HashMap::new();
     let mut cur_methods: HashMap<Option<i32>, (i64, i64, i32)> = HashMap::new();
     // (상대 장부, 받은 이체인지) → (확정, 예정, 건수)
     let mut cur_transfers: BTreeMap<(i32, bool), (i64, i64, i32)> = BTreeMap::new();
     let mut cur_members: BTreeMap<String, (i64, i64)> = BTreeMap::new();
-    let mut cur_planned_daily = vec![0i64; month.days() as usize];
 
     for tx in txs {
         if tx.status == TxStatus::Skipped {
@@ -311,12 +327,23 @@ pub fn monthly_summary(
             if !is_transfer {
                 *cat_month.entry(ym).or_default().entry(tx.category_id).or_default() += tx.amount;
             }
-            if matches!(flow, Flow::Spending { .. }) {
-                let days = daily_by_month.entry(ym).or_insert_with(|| vec![0; ym.days() as usize]);
-                days[tx.date.day0() as usize] += tx.amount;
-            }
         } else {
             planned.entry(ym).or_default().add(flow, tx.amount);
+        }
+        let day_index = tx.date.day0() as usize;
+        if matches!(flow, Flow::Spending { .. })
+            && day_index < day_count
+            && (ym == month || (is_confirmed && (comparison_start..month).contains(&ym)))
+        {
+            let days = daily_by_category.entry(tx.category_id).or_insert_with(|| vec![DailyAmounts::default(); day_count]);
+            let day = &mut days[day_index];
+            if ym != month {
+                day.comparison_spending += tx.amount;
+            } else if is_confirmed {
+                day.spending += tx.amount;
+            } else {
+                day.planned += tx.amount;
+            }
         }
         if ym != month {
             continue;
@@ -345,9 +372,6 @@ pub fn monthly_summary(
         } else {
             c.1 += tx.amount;
             m.1 += out;
-            if matches!(flow, Flow::Spending { .. }) {
-                cur_planned_daily[tx.date.day0() as usize] += tx.amount;
-            }
         }
         c.2 += 1;
         m.2 += 1;
@@ -494,35 +518,38 @@ pub fn monthly_summary(
         m.remaining = m.allowance.map(|a| a - m.spending);
     }
 
-    // 일별 누적
-    let cur_daily = daily_by_month.get(&month).cloned().unwrap_or_else(|| vec![0; month.days() as usize]);
-    let mut daily = Vec::with_capacity(cur_daily.len());
-    let (mut cum, mut proj) = (0i64, 0i64);
-    for (i, spent) in cur_daily.iter().enumerate() {
-        cum += spent;
-        proj += spent + cur_planned_daily[i];
-        let day = i as u32 + 1;
-        let average_cumulative = if used.is_empty() {
-            0.0
-        } else {
-            used.iter()
-                .map(|m| {
-                    let days = daily_by_month.get(m);
-                    let upto = day.min(m.days()) as usize;
-                    days.map_or(0, |d| d[..upto].iter().sum::<i64>())
-                })
-                .sum::<i64>() as f64
-                / n
-        };
-        daily.push(DailyPoint {
-            day: day as i32,
-            date: month.day(day),
-            spending: *spent,
-            cumulative: cum,
-            projected_cumulative: proj,
-            average_cumulative,
-        });
+    // 이전 달이 더 짧으면 이후 날짜의 증가분은 0이므로 마지막 날 누적이 유지된다.
+    let mut daily_totals = vec![DailyAmounts::default(); day_count];
+    for days in daily_by_category.values() {
+        for (total, day) in daily_totals.iter_mut().zip(days) {
+            total.spending += day.spending;
+            total.planned += day.planned;
+            total.comparison_spending += day.comparison_spending;
+        }
     }
+    let (mut cumulative, mut projected, mut comparison) = (0, 0, 0);
+    let daily = daily_totals
+        .into_iter()
+        .enumerate()
+        .map(|(i, amounts)| {
+            cumulative += amounts.spending;
+            projected += amounts.spending + amounts.planned;
+            comparison += amounts.comparison_spending;
+            let day = i as u32 + 1;
+            DailyPoint {
+                day: day as i32,
+                date: month.day(day),
+                spending: amounts.spending,
+                cumulative,
+                projected_cumulative: projected,
+                average_cumulative: if used.is_empty() { 0.0 } else { comparison as f64 / n },
+            }
+        })
+        .collect();
+    let daily_by_category = daily_by_category
+        .into_iter()
+        .map(|(category_id, days)| DailyCategorySpending { category_id, days })
+        .collect();
 
     let history = (0..history_months.max(1) as i32)
         .rev()
@@ -578,6 +605,7 @@ pub fn monthly_summary(
         transfers,
         members,
         daily,
+        daily_by_category,
         history,
     }
 }
@@ -760,6 +788,12 @@ mod tests {
         assert_eq!(s.daily[9].projected_cumulative, 1_070_000);
         // 8월 3일까지 평균 누적: (100,000 + 300,000) / 2
         assert_eq!(s.daily[2].average_cumulative, 200_000.0);
+        assert_eq!(s.daily_by_category.iter().map(|c| c.category_id).collect::<Vec<_>>(), vec![Some(1), Some(2)]);
+        let food_days = &s.daily_by_category[0].days;
+        assert_eq!(food_days[0].spending, 50_000);
+        assert_eq!(food_days[2].comparison_spending, 400_000);
+        let fixed_days = &s.daily_by_category[1].days;
+        assert_eq!(fixed_days[9], DailyAmounts { spending: 0, planned: 1_000_000, comparison_spending: 1_000_000 });
         assert_eq!(s.history.iter().map(|h| h.spending).collect::<Vec<_>>(), vec![1_100_000, 0, 70_000]);
 
         // 전체 장부 합계에서는 이체가 장부 사이에서만 오가므로 어디에도 넣지 않는다

@@ -40,13 +40,17 @@ export default function LineChart({ labels, series, height = 240, titleFor, xTic
   const plotW = Math.max(10, width - M.left - M.right)
   const plotH = height - M.top - M.bottom
 
-  const maxValue = useMemo(
-    () => Math.max(0, ...series.flatMap((s) => s.values.filter((v): v is number => v != null))),
+  const values = useMemo(
+    () => series.flatMap((s) => s.values.filter((v): v is number => v != null)),
     [series],
   )
-  const { max, step } = niceScale(maxValue)
+  const minValue = Math.min(0, ...values)
+  const maxValue = Math.max(0, ...values)
+  const { step } = niceScale(maxValue - minValue)
+  const minTick = Math.floor(minValue / step)
+  const maxTick = minValue === maxValue ? 1 : Math.ceil(maxValue / step)
   const x = (i: number) => M.left + (n <= 1 ? plotW / 2 : (i / (n - 1)) * plotW)
-  const y = (v: number) => M.top + plotH - (Math.max(0, v) / max) * plotH
+  const y = (v: number) => M.top + ((maxTick - v / step) / (maxTick - minTick)) * plotH
 
   const paths = series.map((s) => {
     let d = ''
@@ -78,8 +82,7 @@ export default function LineChart({ labels, series, height = 240, titleFor, xTic
     endLabels.push({ key: p.s.key, yPos, text: compactWon(v), xPos: x(p.lastIdx) })
   }
 
-  const ticks: number[] = []
-  for (let v = 0; v <= max + 1e-9; v += step) ticks.push(v)
+  const ticks = Array.from({ length: maxTick - minTick + 1 }, (_, i) => (minTick + i) * step)
   const xt = xTicks ?? [0, Math.floor((n - 1) / 2), n - 1]
 
   const onMove = (e: PointerEvent<SVGRectElement>) => {

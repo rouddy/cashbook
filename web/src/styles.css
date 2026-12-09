@@ -911,7 +911,7 @@ table.table {
   align-items: center;
   gap: 6px;
 }
-.history-actions {
+.category-filter-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;

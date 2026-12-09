@@ -58,7 +58,7 @@ export default function SpendingHistory({ summary, refMaps, onSelect }: {
       title="월별 소비 추이"
       sub="최근 12개월 확정 소비 · 월을 누르면 그 달로 이동"
       actions={categories.length > 0 && (
-        <div className="history-actions">
+        <div className="category-filter-actions">
           <CategoryFilter categories={categories} hidden={hidden} onChange={setHidden} />
           <button type="button" className="btn sm ghost" onClick={() => setAsTable((v) => !v)}>
             {asTable ? '차트로 보기' : '표로 보기'}

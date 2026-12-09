@@ -298,6 +298,13 @@ export interface MonthlySummary {
   history: MonthPoint[]
 }
 
+export interface DashboardSummary extends MonthlySummary {
+  dailyByCategory: {
+    categoryId: number | null
+    days: { spending: number; planned: number; comparisonSpending: number }[]
+  }[]
+}
+
 export interface CardDue {
   paymentMethodId: number
   billingConfigured: boolean

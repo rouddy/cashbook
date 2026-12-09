@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 
 import { useGql, useMutate, useRefData, type RefMaps } from '../api/hooks'
 import { CARDS_MONTHLY_QUERY, CONFIRM_TX, FUNDS_QUERY, SKIP_TX, SUMMARY_QUERY, TRANSACTIONS_QUERY } from '../api/queries'
-import type { AvailableFunds, CardMonthReport, MonthlySummary, Transaction, TransactionPage } from '../api/types'
+import type { AvailableFunds, CardMonthReport, DashboardSummary, MonthlySummary, Transaction, TransactionPage } from '../api/types'
 import BalanceRows from '../components/BalanceRows'
 import LineChart from '../components/charts/LineChart'
 import CategoryFilter from '../components/dashboard/CategoryFilter'
@@ -27,10 +27,10 @@ export default function Dashboard() {
   const ledgerId = ledgerParam === 'default' ? ref?.defaultLedger?.id ?? null : ledgerParam === 'all' ? null : Number(ledgerParam)
   const ledgerValue = ledgerId == null ? '' : String(ledgerId)
 
-  const summary = useGql<{ monthlySummary: MonthlySummary }>(
+  const summary = useGql<{ monthlySummary: DashboardSummary }>(
     ['summary', month, ledgerId, avg],
     SUMMARY_QUERY,
-    { month, ledgerId, averageMonths: Number(avg), historyMonths: 12 },
+    { month, ledgerId, averageMonths: Number(avg), historyMonths: 12, includeDailyBreakdown: true },
     { enabled: !!ref },
   )
   const funds = useGql<{ availableFunds: AvailableFunds }>(['funds'], FUNDS_QUERY)
@@ -64,11 +64,11 @@ export default function Dashboard() {
         <div className={`stack ${summary.isFetching ? 'refetching' : ''}`}>
           <Kpis s={s} />
           <div className="grid-2">
-            <DailyPanel s={s} />
+            <DailyPanel key={s.ledgerId ?? 'all'} s={s} refMaps={ref} />
             <FundsPanel funds={funds.data?.availableFunds} error={funds.error} refMaps={ref} />
           </div>
           <div className="grid-2">
-            <CategoryPanel key={s.ledgerId ?? 'all'} s={s} refMaps={ref} />
+            <CategoryPanel s={s} ledgerId={ledgerId} refMaps={ref} />
             <PlannedPanel refMaps={ref} ledgerId={ledgerId} />
           </div>
           <SpendingHistory key={s.ledgerId ?? 'all'} summary={s} refMaps={ref} onSelect={setMonth} />
@@ -130,34 +130,73 @@ function Kpis({ s }: { s: MonthlySummary }) {
   )
 }
 
-function DailyPanel({ s }: { s: MonthlySummary }) {
+function filterDaily(s: DashboardSummary, hidden: ReadonlySet<number | null>) {
+  const selected = s.dailyByCategory.filter(({ categoryId }) => !hidden.has(categoryId))
+  if (selected.length === s.dailyByCategory.length) return s.daily
+
+  let cumulative = 0
+  let projectedCumulative = 0
+  let comparison = 0
+  return s.daily.map((point, i) => {
+    let spending = 0
+    let planned = 0
+    for (const { days } of selected) {
+      spending += days[i].spending
+      planned += days[i].planned
+      comparison += days[i].comparisonSpending
+    }
+    cumulative += spending
+    projectedCumulative += spending + planned
+    const averageCumulative = s.averageMonthsUsed ? comparison / s.averageMonthsUsed : 0
+    return { ...point, spending, cumulative, projectedCumulative, averageCumulative }
+  })
+}
+
+function DailyPanel({ s, refMaps }: { s: DashboardSummary; refMaps: RefMaps }) {
   const [asTable, setAsTable] = useState(false)
+  const [hidden, setHidden] = useState<Set<number | null>>(new Set())
+  const ids = new Set(s.categories.filter((c) => c.kind === 'EXPENSE').map((c) => c.categoryId))
+  for (const { categoryId } of s.dailyByCategory) ids.add(categoryId)
+  const categories = [...ids].map((id) => {
+    const category = id == null ? undefined : refMaps.categoryById.get(id)
+    const ledger = s.ledgerId == null && category ? refMaps.ledgerById.get(category.ledgerId) : undefined
+    const name = category?.name ?? '미분류'
+    return { id, name: ledger ? `${ledger.name} · ${name}` : name }
+  })
+  const showDaily = categories.length === 0 || categories.some(({ id }) => !hidden.has(id))
+  const daily = filterDaily(s, hidden)
+
   const today = localToday()
   const isCurrent = s.month === currentMonth()
   const isFuture = s.month > currentMonth()
-  const todayIdx = isCurrent ? Number(today.slice(8, 10)) - 1 : isFuture ? -1 : s.daily.length - 1
-  const labels = s.daily.map((d) => `${d.day}일`)
-  const confirmed = s.daily.map((d, i) => (i <= todayIdx ? d.cumulative : null))
-  const hasPlanned = s.plannedSpending !== 0
+  const todayIdx = isCurrent ? Number(today.slice(8, 10)) - 1 : isFuture ? -1 : daily.length - 1
+  const labels = daily.map((d) => `${d.day}일`)
+  const confirmed = daily.map((d, i) => (i <= todayIdx ? d.cumulative : null))
+  const hasPlanned = daily.some((d) => d.projectedCumulative !== d.cumulative)
   const series = [
-    { key: 'avg', name: `${s.averageMonthsUsed}개월 평균`, values: s.daily.map((d) => d.averageCumulative), color: 'var(--series-context)', endLabel: true },
+    { key: 'avg', name: `${s.averageMonthsUsed}개월 평균`, values: daily.map((d) => d.averageCumulative), color: 'var(--series-context)', endLabel: true },
     ...(hasPlanned
-      ? [{ key: 'proj', name: '예정 포함', values: s.daily.map((d) => d.projectedCumulative), color: 'var(--accent)', opacity: 0.45, endLabel: true }]
+      ? [{ key: 'proj', name: '예정 포함', values: daily.map((d) => d.projectedCumulative), color: 'var(--accent)', opacity: 0.45, endLabel: true }]
       : []),
     { key: 'cur', name: '이번 달 소비', values: confirmed, color: 'var(--accent)', area: true, endLabel: true },
   ]
-  const n = s.daily.length
+  const n = daily.length
   return (
     <Panel
       title="일별 누적 소비"
       sub={`소비 합계 기준 (수입·장부 이체 제외) · ${monthLabel(s.month)}`}
       actions={
-        <button className="btn sm ghost" onClick={() => setAsTable((v) => !v)}>
-          {asTable ? '차트로 보기' : '표로 보기'}
-        </button>
+        <div className="category-filter-actions">
+          {categories.length > 0 && <CategoryFilter categories={categories} hidden={hidden} onChange={setHidden} />}
+          <button type="button" className="btn sm ghost" onClick={() => setAsTable((v) => !v)}>
+            {asTable ? '차트로 보기' : '표로 보기'}
+          </button>
+        </div>
       }
     >
-      {asTable ? (
+      {!showDaily ? (
+        <div className="empty">표시할 카테고리를 선택하세요.</div>
+      ) : asTable ? (
         <div className="table-wrap" style={{ maxHeight: 300, overflowY: 'auto' }}>
           <table className="table">
             <thead>
@@ -170,7 +209,7 @@ function DailyPanel({ s }: { s: MonthlySummary }) {
               </tr>
             </thead>
             <tbody>
-              {s.daily.map((d) => (
+              {daily.map((d) => (
                 <tr key={d.day}>
                   <td>{shortDate(d.date)}</td>
                   <td className="num">{won(d.spending)}</td>
@@ -188,7 +227,7 @@ function DailyPanel({ s }: { s: MonthlySummary }) {
           series={series}
           height={250}
           xTicks={[0, 9, 19, n - 1].filter((i) => i < n)}
-          titleFor={(i) => shortDate(s.daily[i].date)}
+          titleFor={(i) => shortDate(daily[i].date)}
           ariaLabel={`${monthLabel(s.month)} 일별 누적 소비와 평균 비교`}
         />
       )}
@@ -291,15 +330,9 @@ function FundsPanel({ funds, error, refMaps }: { funds?: AvailableFunds; error: 
   )
 }
 
-function CategoryPanel({ s, refMaps }: { s: MonthlySummary; refMaps: RefMaps }) {
+function CategoryPanel({ s, ledgerId, refMaps }: { s: MonthlySummary; ledgerId: number | null; refMaps: RefMaps }) {
   const navigate = useNavigate()
-  const [hidden, setHidden] = useState<Set<number | null>>(new Set())
-  const { ledgerId } = s
-  const categories = s.categories.filter((c) => c.kind === 'EXPENSE').map((c) => ({
-    ...c,
-    ledgerName: ledgerId == null && c.ledgerId != null ? refMaps.ledgerById.get(c.ledgerId)?.name : undefined,
-  }))
-  const rows = categories.filter((c) => !hidden.has(c.categoryId))
+  const rows = s.categories.filter((c) => c.kind === 'EXPENSE')
   const max = Math.max(1, ...rows.map((c) => Math.max(c.confirmed + c.planned, c.average, c.budget ?? 0)))
   const goTo = (categoryId: number | null) => {
     const q = new URLSearchParams({
@@ -310,67 +343,49 @@ function CategoryPanel({ s, refMaps }: { s: MonthlySummary; refMaps: RefMaps }) 
     navigate(`/transactions?${q}`)
   }
   return (
-    <Panel
-      title="카테고리별 이번 달 vs 평균"
-      sub={`막대 = 이번 달(옅은 부분은 예정), 세로선 = ${s.averageMonthsUsed}개월 평균`}
-      actions={categories.length > 0 && (
-        <CategoryFilter
-          categories={categories.map(({ categoryId, name, ledgerName }) => ({
-            id: categoryId,
-            name: ledgerName ? `${ledgerName} · ${name}` : name,
-          }))}
-          hidden={hidden}
-          onChange={setHidden}
-        />
-      )}
-      flush
-    >
-      {rows.length === 0 ? (
-        <div className="empty">{categories.length ? '표시할 카테고리를 선택하세요.' : '표시할 지출 카테고리가 없습니다.'}</div>
-      ) : (
-        <div className="table-wrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>카테고리</th>
-                <th className="hide-sm" style={{ width: '36%' }}>
-                  <span className="sr-only">비교 막대</span>
-                </th>
-                <th className="num">이번 달</th>
-                <th className="num">평균</th>
-                <th className="num">예산</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((c) => {
-                const total = c.confirmed + c.planned
-                const over = c.budget != null && total > c.budget
-                return (
-                  <tr key={`${c.categoryId}`} className="clickable" onClick={() => goTo(c.categoryId)}>
-                    <td className="nowrap">
-                      {c.ledgerName && <span className="muted">{c.ledgerName} · </span>}
-                      {c.name}
-                      {c.isFixed && <span className="badge" style={{ marginLeft: 6 }}>고정</span>}
-                    </td>
-                    <td className="hide-sm">
-                      <CompareBar confirmed={c.confirmed} planned={c.planned} average={c.average} max={max} />
-                    </td>
-                    <td className="num">
-                      {won(c.confirmed)}
-                      {c.planned !== 0 && <div className="small muted">+예정 {won(c.planned)}</div>}
-                    </td>
-                    <td className="num text-2">{won(c.average)}</td>
-                    <td className={`num ${over ? 'bad' : 'text-2'}`}>
-                      {c.budget != null ? won(c.budget) : '-'}
-                      {over && <div className="small">▲ {won(total - c.budget!)} 초과</div>}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+    <Panel title="카테고리별 이번 달 vs 평균" sub={`막대 = 이번 달(옅은 부분은 예정), 세로선 = ${s.averageMonthsUsed}개월 평균`} flush>
+      <div className="table-wrap">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>카테고리</th>
+              <th className="hide-sm" style={{ width: '36%' }}>
+                <span className="sr-only">비교 막대</span>
+              </th>
+              <th className="num">이번 달</th>
+              <th className="num">평균</th>
+              <th className="num">예산</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((c) => {
+              const total = c.confirmed + c.planned
+              const over = c.budget != null && total > c.budget
+              return (
+                <tr key={`${c.categoryId}`} className="clickable" onClick={() => goTo(c.categoryId)}>
+                  <td className="nowrap">
+                    {ledgerId == null && c.ledgerId != null && <span className="muted">{refMaps.ledgerById.get(c.ledgerId)?.name} · </span>}
+                    {c.name}
+                    {c.isFixed && <span className="badge" style={{ marginLeft: 6 }}>고정</span>}
+                  </td>
+                  <td className="hide-sm">
+                    <CompareBar confirmed={c.confirmed} planned={c.planned} average={c.average} max={max} />
+                  </td>
+                  <td className="num">
+                    {won(c.confirmed)}
+                    {c.planned !== 0 && <div className="small muted">+예정 {won(c.planned)}</div>}
+                  </td>
+                  <td className="num text-2">{won(c.average)}</td>
+                  <td className={`num ${over ? 'bad' : 'text-2'}`}>
+                    {c.budget != null ? won(c.budget) : '-'}
+                    {over && <div className="small">▲ {won(total - c.budget!)} 초과</div>}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
     </Panel>
   )
 }

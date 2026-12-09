@@ -38,7 +38,7 @@ export const TRANSACTIONS_QUERY = `query Transactions($filter: TransactionFilter
   }
 }`
 
-export const SUMMARY_QUERY = `query Summary($month: YearMonth!, $ledgerId: Int, $averageMonths: Int = 6, $historyMonths: Int = 12) {
+export const SUMMARY_QUERY = `query Summary($month: YearMonth!, $ledgerId: Int, $averageMonths: Int = 6, $historyMonths: Int = 12, $includeDailyBreakdown: Boolean! = false) {
   monthlySummary(month: $month, ledgerId: $ledgerId, averageMonths: $averageMonths, historyMonths: $historyMonths) {
     month ledgerId averageMonths averageMonthsUsed spending plannedSpending fixedSpending variableSpending
     income plannedIncome transferIn plannedTransferIn transferOut plannedTransferOut averageSpending averageFixedSpending
@@ -49,6 +49,7 @@ export const SUMMARY_QUERY = `query Summary($month: YearMonth!, $ledgerId: Int, 
     transfers { ledgerId incoming confirmed planned count }
     members { member spending planned allowance remaining }
     daily { day date spending cumulative projectedCumulative averageCumulative }
+    dailyByCategory @include(if: $includeDailyBreakdown) { categoryId days { spending planned comparisonSpending } }
     history { month spending plannedSpending income fixedSpending categorySpending { categoryId spending } }
   }
 }`
