@@ -128,11 +128,10 @@ await step('Google 로그인 (맞지 않는 요청 → 이유 표시, 로그인 
   await page.getByText('E2E 사용자').first().waitFor()
 })
 
-await step('대시보드: 지표·여유자금·차트·예정 거래', async () => {
+await step('대시보드: 가계부 지표·차트·예정 거래와 카드 탭 전환', async () => {
   await page.goto(`${BASE}/?month=2026-08`)
   await page.getByText('2026년 8월 소비').waitFor()
   await page.getByText('5,349,932원').first().waitFor()
-  await page.getByRole('heading', { name: '여유자금' }).waitFor()
   await page.getByRole('img', { name: /일별 누적 소비/ }).waitFor()
   await page.getByRole('heading', { name: '예정 거래' }).waitFor()
   // 차트 툴팁: 키보드로 크로스헤어 이동
@@ -140,6 +139,20 @@ await step('대시보드: 지표·여유자금·차트·예정 거래', async ()
   await chart.focus()
   await page.keyboard.press('ArrowRight')
   await page.locator('.chart-tooltip').first().waitFor()
+  const tabs = page.getByRole('tablist', { name: '대시보드 영역' })
+  const book = page.getByRole('tabpanel', { name: '가계부' })
+  const cards = page.getByRole('tabpanel', { name: '카드' })
+  await book.getByRole('tab', { name: '전체' }).click()
+  await book.getByRole('button', { name: '3개월 평균' }).click()
+  await tabs.getByRole('tab', { name: '가계부' }).press('ArrowRight')
+  await cards.getByRole('heading', { name: '카드 실적 현황' }).waitFor()
+  await cards.getByRole('heading', { name: '여유자금' }).waitFor()
+  await book.waitFor({ state: 'hidden' })
+  assert.equal(await page.getByLabel('2026년 8월', { exact: true }).inputValue(), '2026-08')
+  await tabs.getByRole('tab', { name: '카드' }).press('ArrowLeft')
+  await book.getByRole('tab', { name: '전체', selected: true }).waitFor()
+  await book.getByRole('button', { name: '3개월 평균', pressed: true }).waitFor()
+  await cards.waitFor({ state: 'hidden' })
 })
 
 await step('가계부: 금액 셀 직접 수정 후 되돌리기', async () => {
@@ -618,6 +631,7 @@ await step('가족카드: 카드 상세·카드 추가에서 추가 → 실적·
 
     // 대시보드 카드 실적 현황: 본인 카드는 있고 가족카드는 없다
     await page.goto(`${BASE}/?month=2026-08`)
+    await page.getByRole('tablist', { name: '대시보드 영역' }).getByRole('tab', { name: '카드' }).click()
     const plan = page.locator('section.panel', { has: page.getByRole('heading', { name: '카드 실적 현황' }) })
     await plan.getByRole('link', { name: `E2E본인${STAMP}`, exact: true }).waitFor()
     assert.equal(await plan.getByRole('link', { name: `E2E본인${STAMP} 가족` }).count(), 0)

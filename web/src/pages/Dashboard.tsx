@@ -17,12 +17,19 @@ import { addDays, currentMonth, localToday, monthLabel, useMonthParam, useQueryP
 import { transferDirection, transferLabel } from '../lib/transfer'
 
 const AVG_OPTIONS = ['3', '6', '12']
+const DASHBOARD_TABS = [
+  { id: 'book', label: '가계부' },
+  { id: 'cards', label: '카드' },
+]
 
 export default function Dashboard() {
   const { ref, error: refError } = useRefData()
   const [month, setMonth] = useMonthParam()
+  const [tab, setTab] = useQueryParam('tab', 'book')
   const [ledgerParam, setLedgerParam] = useQueryParam('ledger', 'default')
   const [avg, setAvg] = useQueryParam('avg', '6')
+  const activeTab = tab === 'cards' ? 'cards' : 'book'
+  const showBook = activeTab === 'book'
 
   const ledgerId = ledgerParam === 'default' ? ref?.defaultLedger?.id ?? null : ledgerParam === 'all' ? null : Number(ledgerParam)
   const ledgerValue = ledgerId == null ? '' : String(ledgerId)
@@ -31,9 +38,8 @@ export default function Dashboard() {
     ['summary', month, ledgerId, avg],
     SUMMARY_QUERY,
     { month, ledgerId, averageMonths: Number(avg), historyMonths: 12, includeDailyBreakdown: true },
-    { enabled: !!ref },
+    { enabled: !!ref && showBook },
   )
-  const funds = useGql<{ availableFunds: AvailableFunds }>(['funds'], FUNDS_QUERY)
 
   if (refError) return <ErrorBox error={refError} />
   if (!ref) return <Loading />
@@ -46,39 +52,98 @@ export default function Dashboard() {
         <h1>대시보드</h1>
         <div className="filters">
           <MonthPicker month={month} onChange={setMonth} />
-          <LedgerTabs ledgers={ref.ledgers} value={ledgerValue} onChange={(v) => setLedgerParam(v === '' ? 'all' : v)} />
-          <div className="segmented" role="group" aria-label="평균 기간">
-            {AVG_OPTIONS.map((o) => (
-              <button key={o} className={avg === o ? 'on' : ''} onClick={() => setAvg(o)}>
-                {o}개월 평균
-              </button>
-            ))}
+          <div
+            className="segmented"
+            role="tablist"
+            aria-label="대시보드 영역"
+            onKeyDown={(e) => {
+              let index: number
+              switch (e.key) {
+                case 'Home':
+                  index = 0
+                  break
+                case 'End':
+                  index = DASHBOARD_TABS.length - 1
+                  break
+                case 'ArrowLeft':
+                case 'ArrowRight':
+                  index = showBook ? 1 : 0
+                  break
+                default:
+                  return
+              }
+              e.preventDefault()
+              setTab(DASHBOARD_TABS[index].id)
+              e.currentTarget.querySelectorAll('button')[index]?.focus()
+            }}
+          >
+            {DASHBOARD_TABS.map(({ id, label }) => {
+              const selected = id === activeTab
+              return (
+                <button
+                  key={id}
+                  id={`dashboard-tab-${id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  aria-controls={`dashboard-panel-${id}`}
+                  tabIndex={selected ? 0 : -1}
+                  className={selected ? 'on' : ''}
+                  onClick={() => setTab(id)}
+                >
+                  {label}
+                </button>
+              )
+            })}
           </div>
         </div>
       </div>
 
-      {summary.error && <ErrorBox error={summary.error} />}
-      {!s ? (
-        <Loading />
-      ) : (
-        <div className={`stack ${summary.isFetching ? 'refetching' : ''}`}>
-          <Kpis s={s} />
-          <div className="grid-2">
-            <DailyPanel key={s.ledgerId ?? 'all'} s={s} refMaps={ref} />
-            <FundsPanel funds={funds.data?.availableFunds} error={funds.error} refMaps={ref} />
+      <section id="dashboard-panel-book" role="tabpanel" aria-labelledby="dashboard-tab-book" tabIndex={0} hidden={!showBook}>
+        <div className="stack">
+          <div className="filters">
+            <LedgerTabs ledgers={ref.ledgers} value={ledgerValue} onChange={(v) => setLedgerParam(v === '' ? 'all' : v)} />
+            <div className="segmented" role="group" aria-label="평균 기간">
+              {AVG_OPTIONS.map((o) => (
+                <button key={o} type="button" className={avg === o ? 'on' : ''} aria-pressed={avg === o} onClick={() => setAvg(o)}>
+                  {o}개월 평균
+                </button>
+              ))}
+            </div>
           </div>
-          <div className="grid-2">
-            <CategoryPanel s={s} ledgerId={ledgerId} refMaps={ref} />
-            <PlannedPanel refMaps={ref} ledgerId={ledgerId} />
-          </div>
-          <SpendingHistory key={s.ledgerId ?? 'all'} summary={s} refMaps={ref} onSelect={setMonth} />
-          <CardPlanPanel month={month} refMaps={ref} />
-          <div className="grid-2">
-            <MethodPanel s={s} />
-            <MemberPanel s={s} refMaps={ref} />
-          </div>
+          {summary.error && <ErrorBox error={summary.error} />}
+          {!s ? (
+            !summary.error && <Loading />
+          ) : (
+            <div className={`stack ${summary.isFetching ? 'refetching' : ''}`}>
+              <Kpis s={s} />
+              <DailyPanel key={s.ledgerId ?? 'all'} s={s} refMaps={ref} />
+              <div className="grid-2">
+                <CategoryPanel s={s} ledgerId={ledgerId} refMaps={ref} />
+                <PlannedPanel refMaps={ref} ledgerId={ledgerId} active={showBook} />
+              </div>
+              <SpendingHistory key={s.ledgerId ?? 'all'} summary={s} refMaps={ref} onSelect={setMonth} />
+              <div className="grid-2">
+                <MethodPanel s={s} />
+                <MemberPanel s={s} refMaps={ref} />
+              </div>
+            </div>
+          )}
         </div>
-      )}
+      </section>
+      <section id="dashboard-panel-cards" role="tabpanel" aria-labelledby="dashboard-tab-cards" tabIndex={0} hidden={showBook}>
+        {!showBook && <CardDashboard month={month} refMaps={ref} />}
+      </section>
+    </div>
+  )
+}
+
+function CardDashboard({ month, refMaps }: { month: string; refMaps: RefMaps }) {
+  const funds = useGql<{ availableFunds: AvailableFunds }>(['funds'], FUNDS_QUERY)
+  return (
+    <div className="stack">
+      <CardPlanPanel month={month} refMaps={refMaps} />
+      <FundsPanel funds={funds.data?.availableFunds} error={funds.error} refMaps={refMaps} />
     </div>
   )
 }
@@ -405,7 +470,7 @@ function CompareBar({ confirmed, planned, average, max }: { confirmed: number; p
   )
 }
 
-function PlannedPanel({ refMaps, ledgerId }: { refMaps: RefMaps; ledgerId: number | null }) {
+function PlannedPanel({ refMaps, ledgerId, active }: { refMaps: RefMaps; ledgerId: number | null; active: boolean }) {
   const today = localToday()
   const from = addDays(today, -92)
   const to = addDays(today, 31)
@@ -413,7 +478,7 @@ function PlannedPanel({ refMaps, ledgerId }: { refMaps: RefMaps; ledgerId: numbe
     filter: { from, to, statuses: ['PLANNED'], ledgerId },
     sort: 'DATE_ASC',
     limit: 300,
-  })
+  }, { enabled: active })
   const { run, pending } = useMutate()
   const items = q.data?.transactions.items ?? []
   const overdue = items.filter((t) => t.date < today)

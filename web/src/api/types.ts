@@ -239,13 +239,19 @@ export interface DailyPoint {
   averageCumulative: number
 }
 
+interface CategorySpending {
+  categoryId: number | null
+  spending: number
+}
+
 export interface MonthPoint {
   month: string
   spending: number
   plannedSpending: number
   income: number
   fixedSpending: number
-  categorySpending: { categoryId: number | null; spending: number }[]
+  categorySpending: CategorySpending[]
+  plannedCategorySpending: CategorySpending[]
 }
 
 /** 상대 장부·방향별 장부 이체 합계 */

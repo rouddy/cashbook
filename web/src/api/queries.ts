@@ -50,7 +50,11 @@ export const SUMMARY_QUERY = `query Summary($month: YearMonth!, $ledgerId: Int, 
     members { member spending planned allowance remaining }
     daily { day date spending cumulative projectedCumulative averageCumulative }
     dailyByCategory @include(if: $includeDailyBreakdown) { categoryId days { spending planned comparisonSpending } }
-    history { month spending plannedSpending income fixedSpending categorySpending { categoryId spending } }
+    history {
+      month spending plannedSpending income fixedSpending
+      categorySpending { categoryId spending }
+      plannedCategorySpending { categoryId spending }
+    }
   }
 }`
 

@@ -26,7 +26,7 @@ interface Props {
 }
 
 const M = { top: 24, right: 12, bottom: 24, left: 52 }
-const HEIGHT = 250
+const HEIGHT = 320
 
 /** 양수와 음수는 0선을 기준으로 각각 쌓는다. */
 export default function ColumnChart({ columns, highlight, reference, ariaLabel, onSelect }: Props) {
