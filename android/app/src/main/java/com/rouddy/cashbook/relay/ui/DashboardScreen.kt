@@ -3,11 +3,13 @@ package com.rouddy.cashbook.relay.ui
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,9 +26,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -53,9 +57,10 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.rouddy.cashbook.relay.Graph
 import com.rouddy.cashbook.relay.book.BookException
+import com.rouddy.cashbook.relay.book.CardDashboard
 import com.rouddy.cashbook.relay.book.CardReport
-import com.rouddy.cashbook.relay.book.Dashboard
 import com.rouddy.cashbook.relay.book.Funds
+import com.rouddy.cashbook.relay.book.LedgerDashboard
 import com.rouddy.cashbook.relay.book.MonthlySummary
 import com.rouddy.cashbook.relay.book.RefData
 import com.rouddy.cashbook.relay.book.Tx
@@ -76,6 +81,13 @@ import java.time.YearMonth
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
+enum class DashboardTab(val label: String) {
+    LEDGER("가계부"),
+    CARDS("카드"),
+}
+
+private val AVERAGE_PERIODS = listOf(3, 6, 12)
+
 class DashboardViewModel : ViewModel() {
     var month by mutableStateOf(YearMonth.now())
         private set
@@ -83,14 +95,18 @@ class DashboardViewModel : ViewModel() {
     /** [UiPrefs.LEDGER_DEFAULT], [UiPrefs.LEDGER_ALL] 또는 장부 id */
     var ledgerChoice by mutableStateOf(Graph.prefs.dashboardLedger)
         private set
+    var averageMonths by mutableStateOf(Graph.prefs.dashboardAverageMonths)
+        private set
+    var tab by mutableStateOf(DashboardTab.LEDGER)
+        private set
     var ref by mutableStateOf(Graph.book.ref.value)
         private set
-    var data by mutableStateOf<Dashboard?>(null)
+    var ledgerData by mutableStateOf<LedgerDashboard?>(null)
         private set
-
-    /** 지금 보이는 [data]를 만든 조건 (다른 달을 고른 직후 이전 달 값을 흐리게 보이기 위해) */
-    var dataKey by mutableStateOf<Pair<YearMonth, Int?>?>(null)
+    var cardData by mutableStateOf<CardDashboard?>(null)
         private set
+    private var loadedLedgerKey by mutableStateOf<Triple<YearMonth, Int?, Int>?>(null)
+    private var loadedCardMonth by mutableStateOf<YearMonth?>(null)
     var error by mutableStateOf<BookException?>(null)
         private set
     var loading by mutableStateOf(false)
@@ -119,6 +135,13 @@ class DashboardViewModel : ViewModel() {
             else -> ledgerChoice.toIntOrNull()?.takeIf { ref?.ledger(it) != null } ?: ref?.defaultLedger?.id
         }
 
+    val cardMonth: YearMonth get() = loadedCardMonth ?: month
+    val stale: Boolean
+        get() = when (tab) {
+            DashboardTab.LEDGER -> loadedLedgerKey != Triple(month, ledgerId, averageMonths)
+            DashboardTab.CARDS -> loadedCardMonth != month
+        }
+
     fun onVisible(isVisible: Boolean) {
         visible = isVisible
         if (isVisible) load()
@@ -126,21 +149,29 @@ class DashboardViewModel : ViewModel() {
 
     fun refresh() = load(user = true)
 
-    fun shiftMonth(delta: Long) {
-        month = month.plusMonths(delta)
+    fun chooseMonth(value: YearMonth) {
+        if (value == month) return
+        month = value
         load(refreshRef = false)
     }
 
-    fun thisMonth() {
-        if (month != YearMonth.now()) {
-            month = YearMonth.now()
-            load(refreshRef = false)
-        }
+    fun chooseTab(value: DashboardTab) {
+        if (value == tab) return
+        tab = value
+        error = null
+        load(refreshRef = false)
     }
 
     fun chooseLedger(choice: String) {
         ledgerChoice = choice
         Graph.prefs.dashboardLedger = choice
+        load(refreshRef = false)
+    }
+
+    fun chooseAverageMonths(value: Int) {
+        if (value == averageMonths) return
+        averageMonths = value
+        Graph.prefs.dashboardAverageMonths = value
         load(refreshRef = false)
     }
 
@@ -153,18 +184,31 @@ class DashboardViewModel : ViewModel() {
                 val r = if (refreshRef || ref == null) Graph.book.loadRef() else ref!!
                 if (gen != generation) return@launch
                 ref = r
-                val key = month to ledgerId
-                val result = Graph.book.dashboard(key.first, key.second, LocalDate.now())
-                if (gen != generation) return@launch
-                data = result
-                dataKey = key
+                val selectedMonth = month
+                when (tab) {
+                    DashboardTab.LEDGER -> {
+                        val key = Triple(selectedMonth, ledgerId, averageMonths)
+                        val result = Graph.book.ledgerDashboard(key.first, key.second, key.third, LocalDate.now())
+                        if (gen != generation) return@launch
+                        ledgerData = result
+                        loadedLedgerKey = key
+                    }
+                    DashboardTab.CARDS -> {
+                        val result = Graph.book.cardDashboard(selectedMonth)
+                        if (gen != generation) return@launch
+                        cardData = result
+                        loadedCardMonth = selectedMonth
+                    }
+                }
                 error = null
             } catch (e: BookException) {
                 if (gen == generation) {
                     error = e
                     if (e.needsToken) {
-                        data = null
-                        dataKey = null
+                        ledgerData = null
+                        cardData = null
+                        loadedLedgerKey = null
+                        loadedCardMonth = null
                     }
                 }
             } finally {
@@ -217,37 +261,51 @@ fun DashboardScreen(onOpenTokenSettings: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text("대시보드") },
-                actions = { IconButton(onClick = vm::refresh, enabled = !vm.loading) { Icon(Icons.Default.Refresh, contentDescription = "새로 고침") } },
+                actions = {
+                    if (vm.month != YearMonth.now()) {
+                        TextButton(onClick = { vm.chooseMonth(YearMonth.now()) }) { Text("이번 달") }
+                    }
+                    IconButton(onClick = vm::refresh, enabled = !vm.loading) {
+                        Icon(Icons.Default.Refresh, contentDescription = "새로 고침")
+                    }
+                },
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         PullToRefreshBox(isRefreshing = vm.refreshing, onRefresh = vm::refresh, modifier = Modifier.fillMaxSize().padding(padding)) {
             val ref = vm.ref
-            val data = vm.data
-            val stale = vm.dataKey != (vm.month to vm.ledgerId)
+            val dim = if (vm.stale) Modifier.alpha(0.45f) else Modifier
             LazyColumn(
                 Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "filters") {
-                    Filters(vm, ref)
+                    DashboardHeader(vm)
                     if (vm.loading && !vm.refreshing) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp))
+                }
+                if (vm.tab == DashboardTab.LEDGER) {
+                    item(key = "ledger-filters") { LedgerFilters(vm, ref) }
                 }
                 vm.error?.let { e ->
                     item(key = "error") { BookErrorCard(e, onRetry = vm::refresh, onOpenTokenSettings = onOpenTokenSettings) }
                 }
-                if (data != null && ref != null) {
-                    // 다른 달·장부를 고른 직후에는 새 값이 올 때까지 이전 값을 흐리게 둔다
-                    val dim = if (stale) Modifier.alpha(0.45f) else Modifier
-                    val s = data.monthlySummary
-                    item(key = "kpis") { Kpis(s, dim) }
-                    item(key = "daily") { DailyPanel(s, dim) }
-                    item(key = "cards") { CardsPanel(data.cardsMonthly, ref, YearMonth.parse(s.month), dim) }
-                    data.availableFunds?.let { funds -> item(key = "funds") { FundsPanel(funds, ref, dim) } }
-                    item(key = "planned") { PlannedPanel(data.planned.items, ref, vm.ledgerId, vm.busyTx, vm::confirm, vm::skip, dim) }
-                    item(key = "categories") { CategoryPanel(s, ref, vm.ledgerId, dim) }
+                if (ref != null) {
+                    when (vm.tab) {
+                        DashboardTab.LEDGER -> vm.ledgerData?.let { data ->
+                            val s = data.monthlySummary
+                            item(key = "kpis") { Kpis(s, dim) }
+                            item(key = "daily") { DailyPanel(s, dim) }
+                            item(key = "planned") { PlannedPanel(data.planned.items, ref, s.ledgerId, vm.busyTx, vm::confirm, vm::skip, dim) }
+                            item(key = "categories") { CategoryPanel(s, ref, s.ledgerId, dim) }
+                            item(key = "history") { SpendingHistory(s, ref, vm::chooseMonth, dim) }
+                        }
+                        DashboardTab.CARDS -> vm.cardData?.let { data ->
+                            item(key = "cards") { CardsPanel(data.cardsMonthly, ref, vm.cardMonth, dim) }
+                            data.availableFunds?.let { funds -> item(key = "funds") { FundsPanel(funds, ref, dim) } }
+                        }
+                    }
                 }
             }
         }
@@ -255,17 +313,35 @@ fun DashboardScreen(onOpenTokenSettings: () -> Unit) {
 }
 
 @Composable
-private fun Filters(vm: DashboardViewModel, ref: RefData?) {
-    Column {
+private fun DashboardHeader(vm: DashboardViewModel) {
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { vm.shiftMonth(-1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "이전 달") }
-            TextButton(onClick = vm::thisMonth) {
+            IconButton(onClick = { vm.chooseMonth(vm.month.minusMonths(1)) }) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "이전 달")
+            }
+            TextButton(onClick = { vm.chooseMonth(YearMonth.now()) }, contentPadding = PaddingValues(horizontal = 4.dp)) {
                 Text(monthTitle(vm.month), style = MaterialTheme.typography.titleMedium)
             }
-            IconButton(onClick = { vm.shiftMonth(1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "다음 달") }
-            Spacer(Modifier.weight(1f))
-            if (vm.month != YearMonth.now()) TextButton(onClick = vm::thisMonth) { Text("이번 달") }
+            IconButton(onClick = { vm.chooseMonth(vm.month.plusMonths(1)) }) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "다음 달")
+            }
         }
+        PrimaryTabRow(selectedTabIndex = vm.tab.ordinal, modifier = Modifier.width(120.dp)) {
+            DashboardTab.entries.forEach { tab ->
+                Tab(selected = vm.tab == tab, onClick = { vm.chooseTab(tab) }, modifier = Modifier.height(48.dp)) {
+                    Text(tab.label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LedgerFilters(vm: DashboardViewModel, ref: RefData?) {
+    Column {
         if (ref != null && ref.ledgers.isNotEmpty()) {
             val selected = vm.ledgerId
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -277,6 +353,15 @@ private fun Filters(vm: DashboardViewModel, ref: RefData?) {
                     )
                 }
                 FilterChip(selected = selected == null, onClick = { vm.chooseLedger(UiPrefs.LEDGER_ALL) }, label = { Text("전체 장부") })
+            }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AVERAGE_PERIODS.forEach { months ->
+                FilterChip(
+                    selected = vm.averageMonths == months,
+                    onClick = { vm.chooseAverageMonths(months) },
+                    label = { Text("${months}개월 평균") },
+                )
             }
         }
     }

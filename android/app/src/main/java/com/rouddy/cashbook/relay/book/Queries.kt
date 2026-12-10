@@ -15,14 +15,25 @@ object Queries {
   members
 }"""
 
-    /** 월 요약 + 카드 실적 + 여유자금(지금 기준) + 예정 거래 */
-    const val DASHBOARD = $$"""query Dashboard($month: YearMonth!, $ledgerId: Int, $from: NaiveDate!, $to: NaiveDate!) {
-  monthlySummary(month: $month, ledgerId: $ledgerId, averageMonths: 6, historyMonths: 1) {
+    const val LEDGER_DASHBOARD = $$"""query LedgerDashboard($month: YearMonth!, $ledgerId: Int, $averageMonths: Int!, $from: NaiveDate!, $to: NaiveDate!) {
+  monthlySummary(month: $month, ledgerId: $ledgerId, averageMonths: $averageMonths, historyMonths: 12) {
     month ledgerId averageMonthsUsed spending plannedSpending income plannedIncome transferIn plannedTransferIn
     transferOut plannedTransferOut averageSpending budgetTotal balance projectedBalance
     categories { categoryId ledgerId name kind confirmed planned count average budget }
     daily { day date spending cumulative projectedCumulative averageCumulative }
+    history {
+      month
+      categorySpending { categoryId spending }
+      plannedCategorySpending { categoryId spending }
+    }
   }
+  planned: transactions(filter: { from: $from, to: $to, statuses: [PLANNED], ledgerId: $ledgerId }, sort: DATE_ASC, limit: 100) {
+    totalCount items { $$TX_FIELDS }
+  }
+}"""
+
+    /** 월별 카드 실적과 오늘 기준 여유자금 */
+    const val CARD_DASHBOARD = $$"""query CardDashboard($month: YearMonth!) {
   cardsMonthly(month: $month) {
     paymentMethodId spending plannedSpending performance projectedPerformance performanceSteps target remainingToTarget
     currentLimit limitUsed discountTotal pointTotal mileageTotal achievedTier { minSpending benefitLimit }
@@ -32,9 +43,6 @@ object Queries {
     today accountsTotal balanceDate cardDue cardDuePlanned unreflectedOutflow plannedOutflow plannedInflow
     available availableAfterPlanned
     cards { paymentMethodId counted nextPayment { month periodStart periodEnd paymentDate confirmedAmount plannedAmount closed paid } }
-  }
-  planned: transactions(filter: { from: $from, to: $to, statuses: [PLANNED], ledgerId: $ledgerId }, sort: DATE_ASC, limit: 100) {
-    totalCount items { $$TX_FIELDS }
   }
 }"""
 
