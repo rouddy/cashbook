@@ -151,16 +151,20 @@ class BookRepository(private val store: Store) {
 
     suspend fun refOrLoad(): RefData = _ref.value ?: loadRef()
 
-    suspend fun dashboard(month: YearMonth, ledgerId: Int?, today: LocalDate): Dashboard {
+    suspend fun ledgerDashboard(month: YearMonth, ledgerId: Int?, averageMonths: Int, today: LocalDate): LedgerDashboard {
         val (from, to) = BookApi.plannedRange(today)
         val variables = buildJsonObject {
             put("month", month.toString())
             put("ledgerId", ledgerId?.let(::JsonPrimitive) ?: JsonNull)
+            put("averageMonths", averageMonths)
             put("from", from.toString())
             put("to", to.toString())
         }
-        return query(Queries.DASHBOARD, variables, Dashboard.serializer())
+        return query(Queries.LEDGER_DASHBOARD, variables, LedgerDashboard.serializer())
     }
+
+    suspend fun cardDashboard(month: YearMonth): CardDashboard =
+        query(Queries.CARD_DASHBOARD, buildJsonObject { put("month", month.toString()) }, CardDashboard.serializer())
 
     suspend fun transactions(filter: RecentFilter, offset: Int, limit: Int): TxPage {
         val variables = buildJsonObject {

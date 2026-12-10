@@ -2,7 +2,8 @@ package com.rouddy.cashbook.relay
 
 import com.rouddy.cashbook.relay.book.BookApi
 import com.rouddy.cashbook.relay.book.BookException
-import com.rouddy.cashbook.relay.book.Dashboard
+import com.rouddy.cashbook.relay.book.CardDashboard
+import com.rouddy.cashbook.relay.book.LedgerDashboard
 import com.rouddy.cashbook.relay.book.RecentFilter
 import com.rouddy.cashbook.relay.book.RefData
 import com.rouddy.cashbook.relay.book.Tx
@@ -55,7 +56,7 @@ class BookApiTest {
     }
 
     @Test
-    fun parsesDashboardWithNullsAndDecimals() {
+    fun parsesLedgerDashboardWithProjectedHistory() {
         val d = BookApi.interpret(
             ok(
                 """{"data":{
@@ -63,21 +64,36 @@ class BookApiTest {
                     "income":0,"plannedIncome":0,"transferIn":0,"plannedTransferIn":0,"transferOut":0,"plannedTransferOut":0,
                     "averageSpending":98765.4321,"budgetTotal":null,"balance":null,"projectedBalance":null,
                     "categories":[{"categoryId":null,"ledgerId":null,"name":"미분류","kind":"EXPENSE","confirmed":1000,"planned":0,"count":1,"average":0.5,"budget":null}],
-                    "daily":[{"day":1,"date":"2026-11-01","spending":1000,"cumulative":1000,"projectedCumulative":1000,"averageCumulative":1234.5}]},
+                    "daily":[{"day":1,"date":"2026-11-01","spending":1000,"cumulative":1000,"projectedCumulative":1000,"averageCumulative":1234.5}],
+                    "history":[{"month":"2026-11",
+                      "categorySpending":[{"categoryId":10,"spending":120000}],
+                      "plannedCategorySpending":[{"categoryId":10,"spending":35000},{"categoryId":10,"spending":-10000},{"categoryId":null,"spending":5000}]}]},
+                  "planned":{"totalCount":0,"items":[]}}}""",
+            ),
+            LedgerDashboard.serializer(),
+        )
+        assertEquals(98765.4321, d.monthlySummary.averageSpending, 1e-9)
+        assertNull(d.monthlySummary.balance)
+        assertEquals(1234.5, d.monthlySummary.daily[0].averageCumulative, 1e-9)
+        assertEquals(mapOf(10 to 145000L, null to 5000L), d.monthlySummary.history.single().projectedByCategory)
+    }
+
+    @Test
+    fun parsesCardDashboard() {
+        val d = BookApi.interpret(
+            ok(
+                """{"data":{
                   "cardsMonthly":[{"paymentMethodId":5,"spending":0,"plannedSpending":0,"performance":0,"projectedPerformance":0,
                     "performanceSteps":[],"target":null,"remainingToTarget":null,"currentLimit":null,"limitUsed":0,
                     "discountTotal":0,"pointTotal":0,"mileageTotal":0,"achievedTier":null,"nextTier":null,"remainingToNextTier":null}],
                   "availableFunds":{"today":"2026-11-21","accountsTotal":0,"balanceDate":null,"cardDue":0,"cardDuePlanned":0,
                     "unreflectedOutflow":0,"plannedOutflow":0,"plannedInflow":0,"available":0,"availableAfterPlanned":0,
-                    "cards":[{"paymentMethodId":5,"counted":true,"nextPayment":null}]},
-                  "planned":{"totalCount":0,"items":[]}}}""",
+                    "cards":[{"paymentMethodId":5,"counted":true,"nextPayment":null}]}}}""",
             ),
-            Dashboard.serializer(),
+            CardDashboard.serializer(),
         )
-        assertEquals(98765.4321, d.monthlySummary.averageSpending, 1e-9)
-        assertNull(d.monthlySummary.balance)
         assertFalse(d.cardsMonthly[0].worthShowing)
-        assertEquals(1234.5, d.monthlySummary.daily[0].averageCumulative, 1e-9)
+        assertNull(d.availableFunds!!.cards.single().nextPayment)
     }
 
     @Test

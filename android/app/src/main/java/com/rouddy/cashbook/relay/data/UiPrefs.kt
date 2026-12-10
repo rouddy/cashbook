@@ -33,11 +33,16 @@ class UiPrefs(context: Context) {
         get() = prefs.getString(KEY_DASHBOARD_LEDGER, LEDGER_DEFAULT) ?: LEDGER_DEFAULT
         set(value) = prefs.edit { putString(KEY_DASHBOARD_LEDGER, value) }
 
+    var dashboardAverageMonths: Int
+        get() = prefs.getInt(KEY_DASHBOARD_AVERAGE_MONTHS, 6)
+        set(value) = prefs.edit { putInt(KEY_DASHBOARD_AVERAGE_MONTHS, value) }
+
     companion object {
         private const val KEY_NOTIFICATION_CONSENT = "notification_disclosure_v1"
         private const val KEY_RECENT_AUTO_ONLY = "recent_auto_only"
         private const val KEY_RECENT_UNCATEGORIZED_ONLY = "recent_uncategorized_only"
         private const val KEY_DASHBOARD_LEDGER = "dashboard_ledger"
+        private const val KEY_DASHBOARD_AVERAGE_MONTHS = "dashboard_average_months"
         const val LEDGER_DEFAULT = "default"
         const val LEDGER_ALL = "all"
     }

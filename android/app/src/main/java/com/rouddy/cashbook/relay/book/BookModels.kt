@@ -144,7 +144,21 @@ data class MonthlySummary(
     val projectedBalance: Long? = null,
     val categories: List<CategorySummary> = emptyList(),
     val daily: List<DailyPoint> = emptyList(),
+    val history: List<MonthSpending> = emptyList(),
 )
+
+@Serializable
+data class CategorySpending(val categoryId: Int? = null, val spending: Long)
+
+@Serializable
+data class MonthSpending(
+    val month: String,
+    val categorySpending: List<CategorySpending> = emptyList(),
+    val plannedCategorySpending: List<CategorySpending> = emptyList(),
+) {
+    val projectedByCategory: Map<Int?, Long>
+        get() = (categorySpending + plannedCategorySpending).groupingBy { it.categoryId }.fold(0L) { sum, entry -> sum + entry.spending }
+}
 
 @Serializable
 data class Tier(val minSpending: Long = 0, val benefitLimit: Long = 0)
@@ -214,12 +228,16 @@ data class Funds(
 )
 
 @Serializable
-data class Dashboard(
+data class LedgerDashboard(
     val monthlySummary: MonthlySummary,
-    val cardsMonthly: List<CardReport> = emptyList(),
-    val availableFunds: Funds? = null,
     /** 지난 미확정 + 앞으로 며칠의 예정 거래 */
     val planned: TxPage = TxPage(),
+)
+
+@Serializable
+data class CardDashboard(
+    val cardsMonthly: List<CardReport> = emptyList(),
+    val availableFunds: Funds? = null,
 )
 
 /** 내용 입력 중 고를 수 있는 과거 가맹점과 그때의 분류 */

@@ -21,7 +21,14 @@ export default function SpendingHistory({ summary, refMaps, onSelect }: {
   const [hidden, setHidden] = useState<Set<number | null>>(new Set())
   const [asTable, setAsTable] = useState(false)
   const { history, month, ledgerId } = summary
-  const categoryIds = [...new Set(history.flatMap((h) => h.categorySpending.map((c) => c.categoryId)))]
+  const totals = history.map((h) => {
+    const total = new Map(h.categorySpending.map((c) => [c.categoryId, c.spending]))
+    for (const { categoryId, spending } of h.plannedCategorySpending) {
+      total.set(categoryId, (total.get(categoryId) ?? 0) + spending)
+    }
+    return total
+  })
+  const categoryIds = [...new Set(totals.flatMap((total) => [...total.keys()]))]
     .sort((a, b) => (a ?? Number.MAX_SAFE_INTEGER) - (b ?? Number.MAX_SAFE_INTEGER))
   const categories = categoryIds.map((id, i) => {
     const category = id == null ? undefined : refMaps.categoryById.get(id)
@@ -33,13 +40,12 @@ export default function SpendingHistory({ summary, refMaps, onSelect }: {
   })
   const selected = categories.filter((c) => !hidden.has(c.id))
   const allSelected = selected.length === categories.length
-  const totals = history.map((h) => new Map(h.categorySpending.map((c) => [c.categoryId, c.spending])))
   const columns = history.map((h, i) => {
     const segments = selected
       .map(({ id, name, color }) => ({ name, color, value: totals[i].get(id) ?? 0 }))
       .filter(({ value }) => value !== 0)
-    const detail = [`고정 ${compactWon(h.fixedSpending)}`]
-    if (h.plannedSpending) detail.push(`예정 ${compactWon(h.plannedSpending)}`)
+    const detail = [`확정 고정비 ${compactWon(h.fixedSpending)}`]
+    if (h.plannedSpending) detail.push(`예정분 ${compactWon(h.plannedSpending)}`)
     return {
       label: shortMonthLabel(h.month),
       title: monthLabel(h.month),
@@ -56,7 +62,7 @@ export default function SpendingHistory({ summary, refMaps, onSelect }: {
   return (
     <Panel
       title="월별 소비 추이"
-      sub="최근 12개월 확정 소비 · 월을 누르면 그 달로 이동"
+      sub="최근 12개월 소비 (예정 포함) · 월을 누르면 그 달로 이동"
       actions={categories.length > 0 && (
         <div className="category-filter-actions">
           <CategoryFilter categories={categories} hidden={hidden} onChange={setHidden} />
@@ -67,10 +73,10 @@ export default function SpendingHistory({ summary, refMaps, onSelect }: {
       )}
     >
       {selected.length === 0 ? (
-        <div className="empty">{categories.length ? '표시할 카테고리를 선택하세요.' : '이 기간에 표시할 확정 소비가 없습니다.'}</div>
+        <div className="empty">{categories.length ? '표시할 카테고리를 선택하세요.' : '이 기간에 표시할 소비가 없습니다.'}</div>
       ) : asTable ? (
         <div className="table-wrap">
-          <table className="table" aria-label="최근 12개월 카테고리별 확정 소비 (원)">
+          <table className="table" aria-label="최근 12개월 카테고리별 소비 (예정 포함, 원)">
             <thead>
               <tr>
                 <th scope="col">카테고리</th>
@@ -114,7 +120,7 @@ export default function SpendingHistory({ summary, refMaps, onSelect }: {
             highlight={history.findIndex((h) => h.month === month)}
             reference={reference}
             onSelect={(i) => onSelect(history[i].month)}
-            ariaLabel="최근 12개월 카테고리별 소비 누적 막대 차트"
+            ariaLabel="최근 12개월 카테고리별 소비 누적 막대 차트 (예정 포함)"
           />
         </>
       )}
