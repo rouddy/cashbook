@@ -25,7 +25,7 @@ Ingress (Traefik, TLS: cert-manager + Let's Encrypt → Secret cashbook-tls, HTT
 | `docker/image_tag.sh` | 이미지 태그 규칙 (`build_and_push.sh`와 CircleCI `.circleci/config.yml`이 같이 source) |
 | `tools/pvc-shell.yaml` | 두 PVC를 마운트하는 작업용 Pod (웹 업로드·DB 복원에 스크립트가 사용) |
 | `tools/web-sync-job.yaml` | (선택) 웹 이미지 → PVC 복사 Job |
-| `scripts/deploy-web.sh` | 웹 빌드 → PVC 새 릴리스 → `current` 교체 |
+| `scripts/deploy-web.sh` | 로컬 빌드 또는 기존 디렉터리·ZIP → PVC 새 릴리스 → `current` 교체 |
 | `scripts/backup-db.sh`, `scripts/restore-db.sh` | DB 한 시점 사본 받기(SQLite·MySQL → SQLite 파일) / SQLite DB 파일로 바꾸기(SQLite 전용) |
 
 스크립트는 현재 kubectl 컨텍스트를 씁니다. 다른 클러스터·네임스페이스는 `KUBECTL="kubectl --context 이름"`, `NAMESPACE=...`로 지정합니다.
@@ -277,15 +277,18 @@ Ingress 없이 확인: `kubectl -n cashbook port-forward svc/cashbook 8080:80` �
 
 릴리스 이름은 UTC 시각으로 시작해 이름순이 곧 시간순입니다(스크립트는 뒤에 git 커밋, Job은 `RELEASE` 값).
 새 릴리스를 다 올린 뒤에 `current` 링크를 rename 한 번으로 바꾸므로, 올리는 도중에도 이전 화면이 그대로 나오고
-서버를 재시작할 필요가 없습니다. 이전 릴리스는 최근 3개까지 남겨 롤백에 씁니다.
+서버를 재시작할 필요가 없습니다. 기본으로 현재 릴리스를 포함해 최근 3개를 남겨 롤백에 씁니다.
 
 ### 방법 1: 로컬에서 빌드해 올리기 (기본)
 
 ```bash
 k8s/scripts/deploy-web.sh                 # web에서 npm ci && npm run build → 업로드 → current 교체
-SKIP_BUILD=1 k8s/scripts/deploy-web.sh    # 이미 빌드한 web/dist를 올리기
-KEEP_RELEASES=5 k8s/scripts/deploy-web.sh
+k8s/scripts/deploy-web.sh --skip-build    # 이미 빌드한 web/dist를 올리기
+k8s/scripts/deploy-web.sh --dist /path/to/dist --keep-releases 5
+k8s/scripts/deploy-web.sh --help
 ```
+
+`--dist`를 지정하면 빌드를 건너뛰고 해당 디렉터리나 ZIP을 올립니다.
 
 스크립트는 서버 이미지로 작업용 Pod(`cashbook-pvc-shell`)를 서버와 같은 노드에 띄워 PVC를 마운트하고,
 `tar`로 스트리밍해 올린 뒤 Pod를 지웁니다. 손으로 하면 다음과 같습니다.
@@ -307,7 +310,8 @@ kubectl -n cashbook delete pod cashbook-pvc-shell
 ### 방법 2: CircleCI 아티팩트 zip 올리기 (로컬 빌드 없이)
 
 master에 푸시하면 CircleCI `web-zip` Job이 빌드 결과를 `cashbook_web_<package.json version>.zip`으로 압축해 아티팩트(`web/`)로 남깁니다.
-zip에는 dist 안쪽이 들어 있어 풀면 `index.html`, `assets/`가 바로 나오므로, 받아서 푼 디렉터리를 방법 1 스크립트에 빌드 없이 넘깁니다.
+받은 ZIP을 `--dist`에 넘기면 스크립트가 로컬의 `unzip`으로 임시 디렉터리에 풀어 올립니다.
+`index.html`은 ZIP 루트 또는 바로 아래 디렉터리 한 곳에 있어야 합니다.
 
 1. zip 받기 — CircleCI 웹에서 파이프라인 → `web-zip` Job → **Artifacts** 탭의 `web/cashbook_web_<version>.zip`.
    터미널에서 받으려면 Job 번호(Job 페이지 주소 끝 `/jobs/<번호>`)와 개인 API 토큰(User Settings → Personal API Tokens)을 씁니다.
@@ -320,13 +324,10 @@ zip에는 dist 안쪽이 들어 있어 풀면 `index.html`, `assets/`가 바로 
    curl -fsSL -H "Circle-Token: $CIRCLE_TOKEN" -o "${URL##*/}" "$URL"
    ```
 
-2. 풀어서 올리기
+2. ZIP 올리기
 
    ```bash
-   D=$(mktemp -d)
-   unzip -q cashbook_web_0.0.2.zip -d "$D"
-   SKIP_BUILD=1 WEB_DIST="$D" k8s/scripts/deploy-web.sh    # KEEP_RELEASES 등 방법 1 옵션 그대로
-   rm -rf "$D"
+   k8s/scripts/deploy-web.sh --dist cashbook_web_0.0.2.zip
    ```
 
 릴리스 이름 뒤의 커밋은 스크립트가 **로컬 저장소의 HEAD**에서 붙이므로 zip을 만든 커밋과 다를 수 있습니다.
@@ -470,8 +471,8 @@ kubectl apply -k k8s/app
 
 # 웹: 서버 재시작 없이
 k8s/scripts/deploy-web.sh
-# 또는 CircleCI 웹 zip을 받아 풀고 (6장 방법 2)
-SKIP_BUILD=1 WEB_DIST=<푼 디렉터리> k8s/scripts/deploy-web.sh
+# 또는 내려받은 CircleCI 웹 ZIP을 바로 올리기 (6장 방법 2)
+k8s/scripts/deploy-web.sh --dist cashbook_web_0.0.2.zip
 ```
 
 서버 업데이트 전에 `backup-db.sh`로 백업을 받아 두면 마이그레이션 문제가 생겨도 되돌릴 수 있습니다(SQLite는 `restore-db.sh`, MySQL은 7장).
