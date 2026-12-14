@@ -309,7 +309,9 @@ kubectl -n cashbook delete pod cashbook-pvc-shell
 
 ### 방법 2: CircleCI 아티팩트 zip 올리기 (로컬 빌드 없이)
 
-master에 푸시하면 CircleCI `web-zip` Job이 빌드 결과를 `cashbook_web_<package.json version>.zip`으로 압축해 아티팩트(`web/`)로 남깁니다.
+웹 빌드는 `web/package.json`의 버전을 `dist/version.json`에 기록합니다. 배포하면 운영 웹의 `/version.json`에서 조회할 수 있습니다.
+master에 푸시하면 CircleCI `web-zip` Job이 운영 웹 버전을 확인합니다. `web/package.json`과 같은 버전이 이미 배포되어 있으면 성공으로 종료합니다.
+버전이 다르거나 조회에 실패하면 빌드 결과를 `cashbook_web_<package.json version>.zip`으로 압축해 아티팩트(`web/`)로 남깁니다.
 받은 ZIP을 `--dist`에 넘기면 스크립트가 로컬의 `unzip`으로 임시 디렉터리에 풀어 올립니다.
 `index.html`은 ZIP 루트 또는 바로 아래 디렉터리 한 곳에 있어야 합니다.
 
