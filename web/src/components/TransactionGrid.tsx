@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import { type RefMaps, useMutate } from '../api/hooks'
 import { CONFIRM_TX, CREATE_TX, RESTORE_TX, SKIP_TX, UPDATE_TX } from '../api/queries'
 import type { SplitPart, Suggestion, Transaction, TransactionPage, TxStatus } from '../api/types'
-import { parseAmount, shortDate, SOURCE_LABEL, weekendClass, won } from '../lib/format'
+import { dateTime, parseAmount, shortDate, SOURCE_LABEL, weekendClass, won } from '../lib/format'
 import { localToday } from '../lib/month'
 import { isSplit, splitTotal } from '../lib/split'
 import { parseTransferOption, transferDirection, transferLabel, transferOption, transferOptions } from '../lib/transfer'
@@ -14,6 +14,7 @@ import { useToast } from './Toast'
 
 export type GridColumn =
   | 'date'
+  | 'createdAt'
   | 'amount'
   | 'category'
   | 'paymentMethod'
@@ -31,6 +32,7 @@ export type GridColumn =
  */
 const HEADERS: Record<GridColumn, { label: string; width?: number; flex?: number; num?: boolean; center?: boolean }> = {
   date: { label: '날짜', width: 84 },
+  createdAt: { label: '등록 시각', width: 140 },
   amount: { label: '금액', width: 96, num: true },
   category: { label: '항목', width: 88 },
   paymentMethod: { label: '결제수단', width: 108 },
@@ -226,10 +228,12 @@ export default function TransactionGrid({
 
   const display = (tx: Transaction, col: GridColumn, prev?: Transaction): ReactNode => {
     switch (col) {
+      case 'createdAt':
+        return <time dateTime={tx.createdAt}>{dateTime(tx.createdAt)}</time>
       case 'date':
         return (
           <span className={prev && prev.date === tx.date ? 'muted' : weekendClass(tx.date)}>
-            {shortDate(tx.date)}
+            {columns.includes('createdAt') ? tx.date : shortDate(tx.date)}
           </span>
         )
       case 'amount': {

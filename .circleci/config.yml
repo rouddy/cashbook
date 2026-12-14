@@ -9,6 +9,7 @@ version: 2.1
 #               빌드해 digest로만 올리고 마지막에 태그 하나(멀티 아키텍처 목록)로 묶는다.
 #   android-apk 서명한 Play AAB와 문자 포함 직접 배포 APK → 아티팩트 bundle/, apk/
 #   web-zip     npm run build 결과(dist 안쪽) → cashbook_web_<package.json version>.zip → 아티팩트 web/
+#               운영 웹에 같은 버전이 있으면 빌드하지 않고 성공.
 #   cashbook-mcp-zip 제출 포털용 패키지 → cashbook_mcp_<plugin.json version>_submission.zip → 아티팩트 mcp/
 #
 # 프로젝트 환경 변수 (Project Settings → Environment Variables)
@@ -151,6 +152,26 @@ jobs:
       - image: cimg/node:24.22
     steps:
       - checkout
+      - run:
+          name: 운영 웹 버전 확인
+          working_directory: web
+          command: |
+            version="$(node -p "require('./package.json').version")"
+            if deployed="$(curl -fsS --max-time 5 -H 'Cache-Control: no-cache' https://cashbook.ster.pe.kr/version.json)" &&
+              printf '%s' "$deployed" | node -e '
+                const body = require("node:fs").readFileSync(0, "utf8")
+                try {
+                  const metadata = JSON.parse(body)
+                  process.exitCode = metadata?.version === process.argv[1] ? 0 : 1
+                } catch {
+                  process.exitCode = 1
+                }
+              ' "$version"; then
+              echo "운영 웹에 $version 버전이 배포되어 있어 빌드를 건너뜁니다"
+              circleci-agent step halt
+              exit 0
+            fi
+            echo "운영 웹에서 $version 버전을 확인하지 못해 빌드합니다"
       - restore_cache:
           keys:
             - npm-v1-{{ checksum "web/package-lock.json" }}

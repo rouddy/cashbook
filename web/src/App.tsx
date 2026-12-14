@@ -13,6 +13,7 @@ import Dashboard from './pages/Dashboard'
 import Entry from './pages/Entry'
 import Login from './pages/Login'
 import Plan from './pages/Plan'
+import RecentTransactions from './pages/RecentTransactions'
 import Settings from './pages/Settings'
 import Transactions from './pages/Transactions'
 
@@ -43,6 +44,7 @@ export default function App() {
       <Route element={<Layout />}>
         <Route index element={<Dashboard />} />
         <Route path="transactions" element={<Transactions />} />
+        <Route path="recent" element={<RecentTransactions />} />
         <Route path="entry" element={<Entry />} />
         <Route path="cards" element={<Cards />} />
         <Route path="cards/:id" element={<CardDetail />} />

@@ -7,6 +7,7 @@ import { useRefData } from '../api/hooks'
 const NAV = [
   { to: '/', label: '대시보드', icon: '◎', end: true },
   { to: '/transactions', label: '가계부', icon: '☰' },
+  { to: '/recent', label: '최근 내역', icon: '◷' },
   { to: '/entry', label: '결제 입력', icon: '＋' },
   { to: '/cards', label: '카드', icon: '▭' },
   { to: '/card-transactions', label: '카드별 내역', icon: '≡' },

@@ -141,6 +141,8 @@ export interface Transaction {
   id: number
   ledgerId: number
   date: string
+  /** 등록 시각 (최근 내역에서 조회) */
+  createdAt?: string
   amount: number
   categoryId: number | null
   paymentMethodId: number | null

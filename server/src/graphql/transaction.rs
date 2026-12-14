@@ -123,6 +123,8 @@ pub enum TransactionSort {
     DateAsc,
     DateDesc,
     AmountDesc,
+    /// 등록 시각 최신순 (같은 시각은 id 역순).
+    CreatedDesc,
 }
 
 #[derive(SimpleObject)]
@@ -263,6 +265,7 @@ impl TransactionQuery {
             TransactionSort::DateAsc => base.order_by_asc(transaction::Column::Date).order_by_asc(transaction::Column::Id),
             TransactionSort::DateDesc => base.order_by_desc(transaction::Column::Date).order_by_desc(transaction::Column::Id),
             TransactionSort::AmountDesc => base.order_by_desc(transaction::Column::Amount).order_by_desc(transaction::Column::Date),
+            TransactionSort::CreatedDesc => base.order_by_desc(transaction::Column::CreatedAt).order_by_desc(transaction::Column::Id),
         };
         let items = ordered.offset(offset).limit(limit.min(5000)).all(db).await?;
         Ok(TransactionPage {
@@ -1051,6 +1054,28 @@ mod tests {
     async fn gql_error(schema: &crate::graphql::CashbookSchema, query: &str) -> String {
         let res = schema.execute(crate::graphql::as_user(query, 1)).await;
         res.errors.first().unwrap_or_else(|| panic!("{query}: 오류가 나야 합니다")).message.clone()
+    }
+
+    #[tokio::test]
+    async fn recent_transactions_page_by_creation_time_then_id() {
+        let db = crate::db::connect_in_memory().await;
+        let home = ledger(&db, "가계부", 0).await;
+        let backdated = tx(&db, home, None).await;
+        let older = tx(&db, home, None).await;
+        let same_time = tx(&db, home, None).await;
+        for (id, date, created_day) in [(backdated, 1, 5), (older, 3, 4), (same_time, 2, 5)] {
+            let mut row: transaction::ActiveModel = transaction::Entity::find_by_id(id).of_user(1).one(&db).await.unwrap().unwrap().into();
+            row.date = Set(NaiveDate::from_ymd_opt(2026, 11, date).unwrap());
+            row.created_at = Set(NaiveDate::from_ymd_opt(2026, 11, created_day).unwrap().and_hms_opt(12, 0, 0).unwrap().and_utc());
+            row.update(&db).await.unwrap();
+        }
+
+        let schema = crate::graphql::build_schema(db, crate::config::AppConfig::for_tests());
+        let first = gql(&schema, "{ transactions(sort: CREATED_DESC, limit: 2) { totalCount items { id } } }").await;
+        assert_eq!(first["transactions"]["totalCount"], 3);
+        assert_eq!(first["transactions"]["items"], serde_json::json!([{"id": same_time}, {"id": backdated}]));
+        let next = gql(&schema, "{ transactions(sort: CREATED_DESC, limit: 2, offset: 2) { items { id } } }").await;
+        assert_eq!(next["transactions"]["items"], serde_json::json!([{"id": older}]));
     }
 
     #[tokio::test]
