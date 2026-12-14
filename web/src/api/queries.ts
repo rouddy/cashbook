@@ -38,6 +38,13 @@ export const TRANSACTIONS_QUERY = `query Transactions($filter: TransactionFilter
   }
 }`
 
+export const RECENT_TRANSACTIONS_QUERY = `query RecentTransactions($filter: TransactionFilter!, $offset: Int!, $limit: Int!) {
+  transactions(filter: $filter, sort: CREATED_DESC, offset: $offset, limit: $limit) {
+    totalCount
+    items { ${TX_FIELDS} createdAt }
+  }
+}`
+
 export const SUMMARY_QUERY = `query Summary($month: YearMonth!, $ledgerId: Int, $averageMonths: Int = 6, $historyMonths: Int = 12, $includeDailyBreakdown: Boolean! = false) {
   monthlySummary(month: $month, ledgerId: $ledgerId, averageMonths: $averageMonths, historyMonths: $historyMonths) {
     month ledgerId averageMonths averageMonthsUsed spending plannedSpending fixedSpending variableSpending

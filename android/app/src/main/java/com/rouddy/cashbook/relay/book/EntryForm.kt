@@ -83,10 +83,10 @@ object EntryRules {
      * 고를 수 있는 결제수단 순서: 현금 → 신용카드 → 체크카드 → 계좌이체 → 기타.
      * 신용카드는 최근에 쓴 카드부터(쓴 적 없는 카드는 뒤로), 그 밖은 서버 순서(정렬 순서·id)를 지킨다.
      */
-    fun paymentMethodChoices(ref: RefData): List<PaymentMethod> {
+    fun paymentMethodChoices(ref: RefData, currentId: Int? = null): List<PaymentMethod> {
         fun kindRank(pm: PaymentMethod) = PAYMENT_KIND_ORDER.indexOf(pm.kind).let { if (it < 0) PAYMENT_KIND_ORDER.size else it }
         // yyyy-MM-dd라 글자 순서가 날짜 순서. 내림차순에서 null(쓴 적 없음)은 뒤로 간다
-        return ref.activePaymentMethods.sortedWith(
+        return ref.paymentMethods.filter { !it.archived || it.id == currentId }.sortedWith(
             compareBy<PaymentMethod> { kindRank(it) }.thenByDescending { if (it.isCreditCard) it.lastUsedOn else null },
         )
     }

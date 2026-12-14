@@ -2,12 +2,14 @@ package com.rouddy.cashbook.relay
 
 import com.rouddy.cashbook.relay.book.Benefit
 import com.rouddy.cashbook.relay.book.Category
+import com.rouddy.cashbook.relay.book.EntryRules
 import com.rouddy.cashbook.relay.book.Ledger
 import com.rouddy.cashbook.relay.book.PaymentMethod
 import com.rouddy.cashbook.relay.book.RefData
 import com.rouddy.cashbook.relay.book.Tx
 import com.rouddy.cashbook.relay.book.TxEdit
 import com.rouddy.cashbook.relay.book.TxEditRules
+import com.rouddy.cashbook.relay.book.TxRef
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -32,7 +34,13 @@ class TxEditRulesTest {
             Category(13, 1, "쇼핑"),
             Category(20, 2, "외식"),
         ),
-        paymentMethods = listOf(card, PaymentMethod(7, "현금", kind = "CASH")),
+        paymentMethods = listOf(
+            card,
+            PaymentMethod(6, "다른 카드", kind = "CREDIT_CARD", isCard = true, benefits = listOf(Benefit(17, "교통 할인"))),
+            PaymentMethod(7, "현금", kind = "CASH"),
+            card.copy(id = 8, name = "가족카드"),
+            PaymentMethod(9, "예전 카드", kind = "CREDIT_CARD", isCard = true, archived = true),
+        ),
     )
     private val tx = Tx(
         id = 100,
@@ -84,14 +92,92 @@ class TxEditRulesTest {
 
     @Test
     fun categoryChoicesAreThisLedgerOnlyAndKeepArchivedCurrent() {
-        assertEquals(listOf(10, 11, 13), TxEditRules.categoryChoices(tx, ref).map { it.id })
-        assertEquals(listOf(10, 11, 12, 13), TxEditRules.categoryChoices(tx.copy(categoryId = 12), ref).map { it.id })
+        assertEquals(listOf(10, 11, 13), TxEditRules.categoryChoices(tx, TxEditRules.of(tx), ref).map { it.id })
+        val archived = tx.copy(categoryId = 12)
+        assertEquals(listOf(10, 11, 12, 13), TxEditRules.categoryChoices(archived, TxEditRules.of(archived), ref).map { it.id })
         // 다른 장부의 항목을 주면 서버가 거래를 그 장부로 옮기므로 막는다
         assertTrue(TxEditRules.toPatch(tx, TxEditRules.of(tx).copy(categoryId = 20), ref).isFailure)
         assertTrue(TxEditRules.toPatch(tx, TxEditRules.of(tx).copy(categoryId = 12), ref).isFailure)
         // 보관된 지금 항목을 그대로 두면 보내지 않는다
-        val archived = tx.copy(categoryId = 12)
         assertEquals(JsonObject(mapOf("memo" to JsonPrimitive("점심"))), patch(archived, TxEditRules.of(archived).copy(memo = "점심")))
+    }
+
+    @Test
+    fun moveOffersDestinationCategoriesAndKeepsMatchingCategory() {
+        val edit = TxEditRules.withLedger(tx, TxEditRules.of(tx), 2, ref)
+        assertEquals(listOf(20), TxEditRules.categoryChoices(tx, edit, ref).map { it.id })
+        assertEquals(
+            JsonObject(mapOf("ledgerId" to JsonPrimitive(2), "categoryId" to JsonPrimitive(20))),
+            patch(tx, edit),
+        )
+        assertTrue(TxEditRules.toPatch(tx, edit.copy(ledgerId = 99), ref).isFailure)
+        assertTrue(TxEditRules.toPatch(tx, edit.copy(categoryId = 10), ref).isFailure)
+    }
+
+    @Test
+    fun moveWithoutMatchingCategoryClearsItAlongsidePaymentMethodChange() {
+        val shopping = tx.copy(categoryId = 13)
+        val base = TxEditRules.of(shopping)
+        val moved = TxEditRules.withLedger(shopping, base, 2, ref)
+        assertEquals(base, TxEditRules.withLedger(shopping, moved, 1, ref))
+        val edit = moved.copy(paymentMethodId = null)
+        assertEquals(
+            JsonObject(mapOf(
+                "ledgerId" to JsonPrimitive(2),
+                "categoryId" to JsonNull,
+                "paymentMethodId" to JsonNull,
+                "benefitIds" to JsonArray(emptyList()),
+            )),
+            patch(shopping, edit),
+        )
+    }
+
+    @Test
+    fun paymentMethodChangeUsesNewCardBenefitsAndKeepsCompatibleBenefits() {
+        val base = TxEditRules.of(tx)
+        val edit = base.copy(paymentMethodId = 6, benefitIds = listOf(7, 17))
+        assertEquals(6, TxEditRules.benefitCard(tx, edit, ref)?.id)
+        assertEquals(
+            JsonObject(mapOf("paymentMethodId" to JsonPrimitive(6), "benefitIds" to JsonArray(listOf(JsonPrimitive(17))))),
+            patch(tx, edit),
+        )
+        assertEquals(JsonObject(mapOf("paymentMethodId" to JsonPrimitive(8))), patch(tx, base.copy(paymentMethodId = 8)))
+    }
+
+    @Test
+    fun nonCardPaymentClearsCardFieldsButMemoEditPreservesThem() {
+        val installment = tx.copy(installmentMonths = 3, excludeFromPerformance = true)
+        val base = TxEditRules.of(installment)
+        assertEquals(
+            JsonObject(mapOf(
+                "paymentMethodId" to JsonPrimitive(7),
+                "installmentMonths" to JsonPrimitive(1),
+                "excludeFromPerformance" to JsonPrimitive(false),
+                "benefitIds" to JsonArray(emptyList()),
+            )),
+            patch(installment, base.copy(paymentMethodId = 7)),
+        )
+        assertEquals(JsonObject(mapOf("memo" to JsonPrimitive("점심"))), patch(installment, base.copy(memo = "점심")))
+    }
+
+    @Test
+    fun onlyCurrentArchivedPaymentMethodCanBeShownAndKept() {
+        val archived = tx.copy(paymentMethodId = 9)
+        assertEquals(listOf(9), EntryRules.paymentMethodChoices(ref, archived.paymentMethodId).filter { it.archived }.map { it.id })
+        assertFalse(TxEditRules.changed(archived, TxEditRules.of(archived), ref))
+        assertTrue(TxEditRules.toPatch(tx, TxEditRules.of(tx).copy(paymentMethodId = 9), ref).isFailure)
+    }
+
+    @Test
+    fun bothSidesOfSplitPaymentCanChangePaymentMethodButCannotMoveLedger() {
+        val parent = tx.copy(splitWith = listOf(TxRef(101)))
+        val child = tx.copy(id = 101, splitParentId = tx.id)
+        for (part in listOf(parent, child)) {
+            val edit = TxEditRules.of(part)
+            assertFalse(TxEditRules.canChangeLedger(part))
+            assertTrue(TxEditRules.toPatch(part, TxEditRules.withLedger(part, edit, 2, ref), ref).isFailure)
+            assertEquals(JsonObject(mapOf("paymentMethodId" to JsonPrimitive(8))), patch(part, edit.copy(paymentMethodId = 8)))
+        }
     }
 
     @Test
@@ -123,9 +209,10 @@ class TxEditRulesTest {
     @Test
     fun transferEditsMemoOnly() {
         val transfer = Tx(id = 200, ledgerId = 1, date = "2026-11-21", amount = 50_000, description = "장부 이체", transferLedgerId = 2)
-        assertTrue(TxEditRules.categoryChoices(transfer, ref).isEmpty())
+        assertFalse(TxEditRules.canChangeLedger(transfer))
+        assertTrue(TxEditRules.categoryChoices(transfer, TxEditRules.of(transfer), ref).isEmpty())
         assertNull(TxEditRules.benefitCard(transfer, TxEditRules.of(transfer), ref))
-        val edit = TxEditRules.of(transfer).copy(categoryId = 10, memo = "용돈")
+        val edit = TxEditRules.of(transfer).copy(ledgerId = 2, categoryId = 10, paymentMethodId = 5, benefitIds = listOf(7), memo = "용돈")
         assertEquals(JsonObject(mapOf("memo" to JsonPrimitive("용돈"))), patch(transfer, edit))
     }
 }

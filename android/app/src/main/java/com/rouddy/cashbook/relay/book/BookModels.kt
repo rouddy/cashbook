@@ -63,8 +63,6 @@ data class RefData(
     /** 입력에서 고를 수 있는 카테고리: 그 장부의 사용 중인 지출(수입) 카테고리 */
     fun categoriesFor(ledgerId: Int?, income: Boolean): List<Category> =
         categories.filter { !it.archived && it.ledgerId == ledgerId && it.isIncome == income }
-
-    val activePaymentMethods: List<PaymentMethod> get() = paymentMethods.filter { !it.archived }
 }
 
 @Serializable
@@ -91,11 +89,17 @@ data class Tx(
     val splitParentId: Int? = null,
     val benefitIds: List<Int> = emptyList(),
     val createdAt: String? = null,
+    val splitWith: List<TxRef> = emptyList(),
+    val excludeFromPerformance: Boolean = false,
 ) {
     val isTransfer: Boolean get() = transferLedgerId != null
+    val isSplit: Boolean get() = splitParentId != null || splitWith.isNotEmpty()
     val isPlanned: Boolean get() = status == "PLANNED"
     val isAuto: Boolean get() = source == "API"
 }
+
+@Serializable
+data class TxRef(val id: Int)
 
 @Serializable
 data class TxPage(val totalCount: Long = 0, val items: List<Tx> = emptyList())

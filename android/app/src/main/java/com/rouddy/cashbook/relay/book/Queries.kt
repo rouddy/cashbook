@@ -7,6 +7,7 @@ package com.rouddy.cashbook.relay.book
 object Queries {
     private const val TX_FIELDS = "id ledgerId date amount categoryId paymentMethodId description memo member status " +
         "installmentMonths source rawText isIncome transferLedgerId splitParentId benefitIds createdAt"
+    private const val EDITABLE_TX_FIELDS = "$TX_FIELDS splitWith { id } excludeFromPerformance"
 
     const val REF = """query Ref {
   ledgers { id name isDefault sortOrder }
@@ -47,7 +48,7 @@ object Queries {
 }"""
 
     const val TRANSACTIONS = $$"""query Recent($filter: TransactionFilter!, $offset: Int!, $limit: Int!) {
-  transactions(filter: $filter, sort: DATE_DESC, offset: $offset, limit: $limit) { totalCount items { $$TX_FIELDS } }
+  transactions(filter: $filter, sort: DATE_DESC, offset: $offset, limit: $limit) { totalCount items { $$EDITABLE_TX_FIELDS } }
 }"""
 
     const val SUGGESTIONS = $$"""query Suggest($query: String!, $since: NaiveDate) {
@@ -62,7 +63,7 @@ object Queries {
 
     /** 바꿀 필드만 보낸다 (`TransactionPatch`, null이면 비움). 최근 내역 목록의 행을 바꿔 끼우도록 거래 전체를 돌려받는다 */
     const val UPDATE_TX = $$"""mutation UpdateTx($id: Int!, $input: TransactionPatch!) {
-  updateTransaction(id: $id, input: $input) { $$TX_FIELDS }
+  updateTransaction(id: $id, input: $input) { $$EDITABLE_TX_FIELDS }
 }"""
 
     const val CONFIRM_TX = $$"""mutation ConfirmTx($id: Int!) { confirmTransaction(id: $id) { id description amount status } }"""

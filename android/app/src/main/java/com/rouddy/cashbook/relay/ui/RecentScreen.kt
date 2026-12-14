@@ -64,6 +64,7 @@ import com.rouddy.cashbook.relay.Graph
 import com.rouddy.cashbook.relay.book.BookException
 import com.rouddy.cashbook.relay.book.Category
 import com.rouddy.cashbook.relay.book.EntryRules
+import com.rouddy.cashbook.relay.book.PAYMENT_KIND_LABEL
 import com.rouddy.cashbook.relay.book.RecentFilter
 import com.rouddy.cashbook.relay.book.RefData
 import com.rouddy.cashbook.relay.book.SOURCE_LABEL
@@ -413,7 +414,7 @@ private fun TxRow(tx: Tx, ref: RefData?, onClick: () -> Unit) {
                     Spacer(Modifier.width(6.dp))
                     Badge("자동")
                 }
-                if (tx.splitParentId != null) {
+                if (tx.isSplit) {
                     Spacer(Modifier.width(6.dp))
                     Badge("분할")
                 }
@@ -442,7 +443,7 @@ private fun Badge(text: String) {
     }
 }
 
-/** 거래 자세히 보기 + 항목·카드 혜택·메모 고치기. 고친 값은 저장해야 반영되고, 그냥 닫으면 버린다 */
+/** 거래 자세히 보기와 수정. 저장하지 않고 닫으면 고친 값을 버린다 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TxSheet(vm: RecentViewModel, tx: Tx, ref: RefData?) {
@@ -461,13 +462,11 @@ private fun TxSheet(vm: RecentViewModel, tx: Tx, ref: RefData?) {
                     Text(tx.description, style = MaterialTheme.typography.titleLarge)
                     Text(txAmountText(tx, null), style = MaterialTheme.typography.headlineSmall)
                     SheetField("날짜", parseDate(tx.date)?.let { "${it.year}년 ${dayTitle(it)}" } ?: tx.date)
-                    SheetField("장부", ref?.ledger(tx.ledgerId)?.name ?: "#${tx.ledgerId}")
+                    if (ref == null || !TxEditRules.canChangeLedger(tx)) {
+                        SheetField("장부", ref?.ledger(tx.ledgerId)?.name ?: "#${tx.ledgerId}")
+                    }
                     if (tx.isTransfer) {
                         SheetField("장부 이체", transferLabel(tx, ref, null).orEmpty())
-                    } else {
-                        ref?.paymentMethod(tx.paymentMethodId)?.let { pm ->
-                            SheetField("결제수단", pm.name + if (tx.installmentMonths > 1) " · ${tx.installmentMonths}개월 할부" else "")
-                        }
                     }
                     tx.member?.let { SheetField("구성원", it) }
                 }
@@ -475,7 +474,6 @@ private fun TxSheet(vm: RecentViewModel, tx: Tx, ref: RefData?) {
             if (ref != null) TxEditFields(vm, tx, ref, onSaved = hide)
             SelectionContainer {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (tx.splitParentId != null) SheetField("분할", "다른 장부와 나눈 결제의 일부입니다 (가계부 웹에서 확인)")
                     SheetField("입력 경로", SOURCE_LABEL[tx.source] ?: tx.source)
                     tx.rawText?.takeIf { it.isNotBlank() }?.let { SheetField("원문", it, mono = true) }
                 }
@@ -484,13 +482,48 @@ private fun TxSheet(vm: RecentViewModel, tx: Tx, ref: RefData?) {
     }
 }
 
-/** 고칠 수 있는 값. 항목은 거래 장부의 것만(지출·수입, 거래와 같은 종류를 앞에), 장부 이체는 메모만 ([TxEditRules]) */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TxEditFields(vm: RecentViewModel, tx: Tx, ref: RefData, onSaved: () -> Unit) {
     val edit = vm.edit
     if (!tx.isTransfer) {
-        val (same, other) = TxEditRules.categoryChoices(tx, ref).partition { it.isIncome == tx.isIncome }
+        if (TxEditRules.canChangeLedger(tx)) {
+            ChoiceField(
+                label = "장부",
+                value = (edit.ledgerId ?: tx.ledgerId).toString(),
+                choices = ref.ledgers.map { Choice(it.id.toString(), it.name) },
+                emptyLabel = "장부 선택",
+                onValueChange = {},
+                onPick = { choice ->
+                    choice?.let { ledger -> vm.updateEdit { TxEditRules.withLedger(tx, it, ledger.value.toInt(), ref) } }
+                },
+                allowEmpty = false,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        val method = ref.paymentMethod(edit.paymentMethodId)
+        ChoiceField(
+            label = "결제수단",
+            value = edit.paymentMethodId?.toString().orEmpty(),
+            choices = EntryRules.paymentMethodChoices(ref, currentId = tx.paymentMethodId).map {
+                Choice(
+                    value = it.id.toString(),
+                    label = if (it.archived) "${it.name} (보관)" else it.name,
+                    group = PAYMENT_KIND_LABEL[it.kind] ?: it.kind,
+                )
+            },
+            emptyLabel = "선택 안 함",
+            onValueChange = {},
+            onPick = { choice -> vm.updateEdit { it.copy(paymentMethodId = choice?.value?.toInt()) } },
+            supportingText = if (tx.installmentMonths > 1 && (method?.isCreditCard == true || edit.paymentMethodId == tx.paymentMethodId)) {
+                "${tx.installmentMonths}개월 할부"
+            } else {
+                null
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (tx.isSplit) SheetHint("분할한 결제는 결제수단과 혜택을 묶음 전체가 함께 씁니다.")
+        val (same, other) = TxEditRules.categoryChoices(tx, edit, ref).partition { it.isIncome == tx.isIncome }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             SheetLabel(if (edit.categoryId == null) "항목 · 미분류" else "항목")
             if (same.isEmpty() && other.isEmpty()) SheetHint("이 장부에 항목이 없습니다. 가계부 웹에서 만드세요.")
@@ -514,7 +547,6 @@ private fun TxEditFields(vm: RecentViewModel, tx: Tx, ref: RefData, onSaved: () 
                     )
                 }
             }
-            if (tx.splitParentId != null) SheetHint("분할한 결제는 혜택을 묶음 전체가 함께 씁니다")
         }
     }
     OutlinedTextField(
