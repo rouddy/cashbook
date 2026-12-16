@@ -143,6 +143,24 @@ export const PARSE_MESSAGE_QUERY = `query Parse($text: String!) {
 
 export const TOKENS_QUERY = `query Tokens { apiTokens { id name tokenPrefix createdAt lastUsedAt } }`
 
+export const ADMIN_APP_RULES = `query AdminAppRules($offset: Int!) {
+  adminAppRules(offset: $offset) {
+    hasMore
+    rules {
+      id ownerId source name globalized revision
+      definition { senders titleContains keywords parseMode format sendRawIfUnmatched cancel }
+    }
+  }
+}`
+
+export const SET_APP_RULE_GLOBALIZED = `mutation SetAppRuleGlobalized($id: String!, $revision: Int!, $globalized: Boolean!) {
+  setAppRuleGlobalized(id: $id, revision: $revision, globalized: $globalized)
+}`
+
+export const DELETE_ORPHAN_APP_RULE = `mutation DeleteOrphanAppRule($id: String!) {
+  deleteOrphanAppRule(id: $id)
+}`
+
 // ---------- 뮤테이션 ----------
 
 export const CREATE_TX = `mutation CreateTx($input: TransactionInput!) { createTransaction(input: $input) { ${TX_FIELDS} } }`

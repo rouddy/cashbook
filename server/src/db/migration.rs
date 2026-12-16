@@ -24,6 +24,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261123_000013_users::Migration),
             Box::new(m20261123_000014_card_products::Migration),
             Box::new(m20261123_000015_oauth::Migration),
+            Box::new(m20261216_000016_app_rules::Migration),
         ]
     }
 }
@@ -2410,6 +2411,67 @@ mod m20261123_000015_oauth {
                 m.create_index(Index::create().name(name).table(OauthGrants::Table).col(col).unique().to_owned()).await?;
             }
             m.create_index(Index::create().name("ix_oauth_grants_user").table(OauthGrants::Table).col(OauthGrants::UserId).to_owned()).await
+        }
+    }
+}
+
+mod m20261216_000016_app_rules {
+    use super::*;
+
+    pub struct Migration;
+
+    impl MigrationName for Migration {
+        fn name(&self) -> &str {
+            "m20261216_000016_app_rules"
+        }
+    }
+
+    #[derive(DeriveIden)]
+    enum AppRules {
+        Table,
+        Id,
+        UserId,
+        Source,
+        Name,
+        Definition,
+        Globalized,
+        Revision,
+    }
+
+    #[derive(DeriveIden)]
+    enum Users {
+        Table,
+        Id,
+    }
+
+    #[async_trait::async_trait]
+    impl MigrationTrait for Migration {
+        async fn up(&self, m: &SchemaManager) -> Result<(), DbErr> {
+            m.create_table(
+                Table::create()
+                    .table(AppRules::Table)
+                    .col(string_len(AppRules::Id, 36).primary_key())
+                    .col(integer_null(AppRules::UserId))
+                    .col(string_len(AppRules::Source, 16))
+                    .col(string(AppRules::Name))
+                    .col(json(AppRules::Definition))
+                    .col(boolean(AppRules::Globalized).default(false))
+                    .col(integer(AppRules::Revision).default(1))
+                    .foreign_key(
+                        ForeignKey::create()
+                            .name("fk_app_rules_user")
+                            .from(AppRules::Table, AppRules::UserId)
+                            .to(Users::Table, Users::Id)
+                            .on_delete(ForeignKeyAction::SetNull)
+                            .on_update(ForeignKeyAction::Cascade),
+                    )
+                    .to_owned(),
+            )
+            .await?;
+            m.create_index(
+                Index::create().name("ix_app_rules_source_name").table(AppRules::Table).col(AppRules::Source).col(AppRules::Name).to_owned(),
+            )
+            .await
         }
     }
 }

@@ -91,10 +91,10 @@ fun RulesPane(contentPadding: PaddingValues, onEdit: (Rule) -> Unit) {
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("규칙 삭제") },
-            text = { Text("'${rule.displayName()}' 규칙을 지울까요?") },
+            text = { Text("이 기기에서 '${rule.displayName()}' 규칙을 지울까요?") },
             confirmButton = {
                 TextButton(onClick = {
-                    scope.launch { Graph.store.deleteRule(rule.id) }
+                    scope.launch { Graph.ruleLibrary.delete(rule.id) }
                     deleting = null
                 }) { Text("삭제") }
             },
@@ -177,6 +177,7 @@ private fun Rule.summary(): String {
     }
     val extras = listOfNotNull(
         if (cancel) "취소/환불" else null,
+        if (source == SourceType.NOTIFICATION && serverOwnerId == null && importedRuleId == null) "서버 저장 대기" else null,
         card.trim().takeIf(String::isNotEmpty)?.let { "카드 $it" },
         cardMappings.size.takeIf { it > 0 && parseMode != ParseMode.SERVER }?.let { "카드별 결제수단 ${it}개" },
     )

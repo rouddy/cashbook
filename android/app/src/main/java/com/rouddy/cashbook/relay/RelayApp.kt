@@ -6,9 +6,11 @@ import com.rouddy.cashbook.relay.book.BookRepository
 import com.rouddy.cashbook.relay.data.Store
 import com.rouddy.cashbook.relay.data.UiPrefs
 import com.rouddy.cashbook.relay.ingest.Notifications
+import com.rouddy.cashbook.relay.ingest.RuleLibrary
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /** 앱 전체에서 하나만 쓰는 객체 */
 object Graph {
@@ -22,6 +24,9 @@ object Graph {
     lateinit var prefs: UiPrefs
         private set
 
+    lateinit var ruleLibrary: RuleLibrary
+        private set
+
     /** 수신기·알림 서비스에서 화면과 관계없이 처리할 때 쓰는 범위 */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -30,6 +35,7 @@ object Graph {
             store = Store(context.applicationContext)
             book = BookRepository(store)
             prefs = UiPrefs(context.applicationContext)
+            ruleLibrary = RuleLibrary(context.applicationContext, store)
         }
     }
 }
@@ -40,5 +46,6 @@ class RelayApp : Application() {
         Graph.init(this)
         Notifications.createChannels(this)
         smsCapture?.start(this)
+        Graph.scope.launch { Graph.ruleLibrary.scheduleSync() }
     }
 }

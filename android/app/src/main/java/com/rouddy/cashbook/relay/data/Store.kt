@@ -95,7 +95,23 @@ class Store(context: Context) {
     }
 
     suspend fun deleteRule(id: String) {
-        config.updateData { c -> c.copy(rules = c.rules.filterNot { it.id == id }) }
+        config.updateData { c ->
+            val released = c.rules.firstOrNull { it.id == id }?.serverOwnerId?.let { ReleasedRule(id, it) }
+            c.copy(
+                rules = c.rules.filterNot { it.id == id },
+                pendingRuleReleases = if (released == null) c.pendingRuleReleases else c.pendingRuleReleases + released,
+            )
+        }
+    }
+
+    suspend fun setRuleOwner(id: String, ownerId: Int) {
+        config.updateData { c ->
+            c.copy(rules = c.rules.map { if (it.id == id) it.copy(serverOwnerId = ownerId) else it })
+        }
+    }
+
+    suspend fun completeRuleReleases(released: List<ReleasedRule>) {
+        config.updateData { c -> c.copy(pendingRuleReleases = c.pendingRuleReleases - released.toSet()) }
     }
 
     suspend fun setRuleEnabled(id: String, enabled: Boolean) {

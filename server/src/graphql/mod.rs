@@ -1,6 +1,7 @@
 //! GraphQL 스키마. 도메인별 Query/Mutation을 MergedObject로 합친다.
 
 mod account;
+mod app_rule;
 mod card_product;
 mod ledger;
 mod payment;
@@ -33,6 +34,7 @@ pub struct Query(
     recurring::RecurringQuery,
     summary::SummaryQuery,
     token::TokenQuery,
+    app_rule::AppRuleQuery,
 );
 
 #[derive(MergedObject, Default)]
@@ -44,6 +46,7 @@ pub struct Mutation(
     transaction::TransactionMutation,
     recurring::RecurringMutation,
     token::TokenMutation,
+    app_rule::AppRuleMutation,
 );
 
 pub type CashbookSchema = Schema<Query, Mutation, EmptySubscription>;
@@ -60,7 +63,7 @@ pub fn build_schema(db: DatabaseConnection, config: AppConfig) -> CashbookSchema
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CurrentUser {
     pub id: i32,
-    /// 모든 카드 상품을 고칠 수 있다 (`CASHBOOK_ADMIN_EMAILS`, `CASHBOOK_OWNER_EMAIL`, 인증 없는 로컬 실행)
+    /// 관리자 권한 (`CASHBOOK_ADMIN_EMAILS`, `CASHBOOK_OWNER_EMAIL`, 인증 없는 로컬 실행)
     pub is_admin: bool,
 }
 

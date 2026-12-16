@@ -13,7 +13,7 @@ use sea_orm::{
 
 use super::connect;
 use crate::entity::{
-    account, account_balance, api_token, card_benefit, card_product, card_tier, category, ledger, oauth_client, oauth_grant,
+    account, account_balance, api_token, app_rule, card_benefit, card_product, card_tier, category, ledger, oauth_client, oauth_grant,
     payment_method, plan_item, recurring_rule, recurring_rule_benefit, transaction, transaction_benefit, user,
 };
 
@@ -58,6 +58,7 @@ macro_rules! for_each_table {
         $m!(transaction_benefit, "transaction_benefits");
         $m!(plan_item, "plan_items");
         $m!(api_token, "api_tokens");
+        $m!(app_rule, "app_rules");
         $m!(oauth_client, "oauth_clients");
         $m!(oauth_grant, "oauth_grants");
     };

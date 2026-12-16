@@ -41,7 +41,7 @@ export interface SessionUser {
   email: string | null
   name: string | null
   picture: string | null
-  /** 모든 카드 상품을 고칠 수 있다 */
+  /** 관리자 권한 */
   isAdmin: boolean
 }
 
