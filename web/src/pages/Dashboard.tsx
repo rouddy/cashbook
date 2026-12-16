@@ -12,8 +12,9 @@ import { Delta, ErrorBox, Loading, Meter, Panel, PerformanceMeter, PlannedSwatch
 import LedgerTabs from '../components/LedgerTabs'
 import MonthPicker from '../components/MonthPicker'
 import { benefitTotalsText, plannedPerformance } from '../lib/benefits'
+import { useDashboardParam, useHiddenCategories } from '../lib/dashboardPreferences'
 import { longDate, percent, shortDate, signedWon, won } from '../lib/format'
-import { addDays, currentMonth, localToday, monthLabel, useMonthParam, useQueryParam } from '../lib/month'
+import { addDays, currentMonth, localToday, monthLabel, useMonthParam } from '../lib/month'
 import { transferDirection, transferLabel } from '../lib/transfer'
 
 const AVG_OPTIONS = ['3', '6', '12']
@@ -22,13 +23,14 @@ const DASHBOARD_TABS = [
   { id: 'cards', label: '카드' },
 ]
 
-export default function Dashboard() {
+export default function Dashboard({ userId }: { userId: number }) {
   const { ref, error: refError } = useRefData()
   const [month, setMonth] = useMonthParam()
-  const [tab, setTab] = useQueryParam('tab', 'book')
-  const [ledgerParam, setLedgerParam] = useQueryParam('ledger', 'default')
-  const [avg, setAvg] = useQueryParam('avg', '6')
-  const activeTab = tab === 'cards' ? 'cards' : 'book'
+  const [activeTab, setTab] = useDashboardParam(userId, 'tab', 'book', (v) => DASHBOARD_TABS.some(({ id }) => id === v))
+  const [ledgerParam, setLedgerParam] = useDashboardParam(userId, 'ledger', 'default', (v) =>
+    v === 'default' || v === 'all' || ref?.ledgers.some(({ id }) => String(id) === v) === true,
+  )
+  const [avg, setAvg] = useDashboardParam(userId, 'avg', '6', (v) => AVG_OPTIONS.includes(v))
   const showBook = activeTab === 'book'
 
   const ledgerId = ledgerParam === 'default' ? ref?.defaultLedger?.id ?? null : ledgerParam === 'all' ? null : Number(ledgerParam)
@@ -117,12 +119,12 @@ export default function Dashboard() {
           ) : (
             <div className={`stack ${summary.isFetching ? 'refetching' : ''}`}>
               <Kpis s={s} />
-              <DailyPanel key={s.ledgerId ?? 'all'} s={s} refMaps={ref} />
+              <DailyPanel key={`daily:${s.ledgerId ?? 'all'}`} s={s} refMaps={ref} userId={userId} />
               <div className="grid-2">
                 <CategoryPanel s={s} ledgerId={ledgerId} refMaps={ref} />
                 <PlannedPanel refMaps={ref} ledgerId={ledgerId} active={showBook} />
               </div>
-              <SpendingHistory key={s.ledgerId ?? 'all'} summary={s} refMaps={ref} onSelect={setMonth} />
+              <SpendingHistory key={`history:${s.ledgerId ?? 'all'}`} summary={s} refMaps={ref} onSelect={setMonth} userId={userId} />
               <div className="grid-2">
                 <MethodPanel s={s} />
                 <MemberPanel s={s} refMaps={ref} />
@@ -217,9 +219,9 @@ function filterDaily(s: DashboardSummary, hidden: ReadonlySet<number | null>) {
   })
 }
 
-function DailyPanel({ s, refMaps }: { s: DashboardSummary; refMaps: RefMaps }) {
+function DailyPanel({ s, refMaps, userId }: { s: DashboardSummary; refMaps: RefMaps; userId: number }) {
   const [asTable, setAsTable] = useState(false)
-  const [hidden, setHidden] = useState<Set<number | null>>(new Set())
+  const [hidden, setHidden] = useHiddenCategories(userId, 'daily', s.ledgerId)
   const ids = new Set(s.categories.filter((c) => c.kind === 'EXPENSE').map((c) => c.categoryId))
   for (const { categoryId } of s.dailyByCategory) ids.add(categoryId)
   const categories = [...ids].map((id) => {

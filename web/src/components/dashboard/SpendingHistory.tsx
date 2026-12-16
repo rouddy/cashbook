@@ -2,6 +2,7 @@ import { useState } from 'react'
 
 import type { RefMaps } from '../../api/hooks'
 import type { MonthlySummary } from '../../api/types'
+import { useHiddenCategories } from '../../lib/dashboardPreferences'
 import { compactWon, won } from '../../lib/format'
 import { monthLabel, shortMonthLabel } from '../../lib/month'
 import ColumnChart from '../charts/ColumnChart'
@@ -13,14 +14,15 @@ const COLORS = [
   '#83832c', '#6d6056', '#5364be', '#ab4e2c', '#63814d', '#a3528f',
 ]
 
-export default function SpendingHistory({ summary, refMaps, onSelect }: {
+export default function SpendingHistory({ summary, refMaps, onSelect, userId }: {
   summary: MonthlySummary
   refMaps: RefMaps
   onSelect: (month: string) => void
+  userId: number
 }) {
-  const [hidden, setHidden] = useState<Set<number | null>>(new Set())
   const [asTable, setAsTable] = useState(false)
   const { history, month, ledgerId } = summary
+  const [hidden, setHidden] = useHiddenCategories(userId, 'history', ledgerId)
   const totals = history.map((h) => {
     const total = new Map(h.categorySpending.map((c) => [c.categoryId, c.spending]))
     for (const { categoryId, spending } of h.plannedCategorySpending) {

@@ -39,11 +39,12 @@ export default function App() {
     )
   }
 
+  const userId = s.user?.id ?? 1
   return (
     <Routes>
       <Route path="/login" element={<Navigate to="/" replace />} />
       <Route element={<Layout />}>
-        <Route index element={<Dashboard />} />
+        <Route index element={<Dashboard key={userId} userId={userId} />} />
         <Route path="transactions" element={<Transactions />} />
         <Route path="recent" element={<RecentTransactions />} />
         <Route path="entry" element={<Entry />} />
