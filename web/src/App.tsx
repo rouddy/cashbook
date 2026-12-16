@@ -6,6 +6,7 @@ import { UNAUTHORIZED_EVENT, fetchSession } from './api/client'
 import { ErrorBox, Loading } from './components/Common'
 import Layout from './components/Layout'
 import Accounts from './pages/Accounts'
+import AdminAppRules from './pages/AdminAppRules'
 import CardDetail from './pages/CardDetail'
 import Cards from './pages/Cards'
 import CardTransactions from './pages/CardTransactions'
@@ -38,11 +39,12 @@ export default function App() {
     )
   }
 
+  const userId = s.user?.id ?? 1
   return (
     <Routes>
       <Route path="/login" element={<Navigate to="/" replace />} />
       <Route element={<Layout />}>
-        <Route index element={<Dashboard />} />
+        <Route index element={<Dashboard key={userId} userId={userId} />} />
         <Route path="transactions" element={<Transactions />} />
         <Route path="recent" element={<RecentTransactions />} />
         <Route path="entry" element={<Entry />} />
@@ -52,6 +54,7 @@ export default function App() {
         <Route path="accounts" element={<Accounts />} />
         <Route path="plan" element={<Plan />} />
         <Route path="settings" element={<Settings />} />
+        <Route path="settings/app-rules" element={s.user?.isAdmin ? <AdminAppRules /> : <Navigate to="/settings" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

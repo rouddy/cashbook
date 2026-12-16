@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 
 import { fetchSession, signOut } from '../api/client'
 import { useGql, useMutate, useRefData, type RefMaps } from '../api/hooks'
@@ -24,6 +25,7 @@ import { dateTime, PAYMENT_KIND_LABEL } from '../lib/format'
 
 export default function Settings() {
   const { ref, error } = useRefData()
+  const session = useQuery({ queryKey: ['session'], queryFn: fetchSession, staleTime: Infinity })
   if (error) return <ErrorBox error={error} />
   if (!ref) return <Loading />
   return (
@@ -32,6 +34,11 @@ export default function Settings() {
         <h1>설정</h1>
       </div>
       <Account />
+      {session.data?.user?.isAdmin && (
+        <Panel title="자동 입력 규칙">
+          <Link className="btn" to="/settings/app-rules">규칙 관리</Link>
+        </Panel>
+      )}
       <div className="grid-2" style={{ alignItems: 'start' }}>
         <Ledgers refMaps={ref} />
         <OtherPaymentMethods refMaps={ref} />

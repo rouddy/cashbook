@@ -57,11 +57,13 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.rouddy.cashbook.relay.smsCapture
 import com.rouddy.cashbook.relay.Graph
+import com.rouddy.cashbook.relay.book.BookException
 import com.rouddy.cashbook.relay.data.CASHBOOK_SERVER_URL
 import com.rouddy.cashbook.relay.data.CardMapping
 import com.rouddy.cashbook.relay.data.ParseMode
@@ -70,6 +72,7 @@ import com.rouddy.cashbook.relay.data.ServerOptions
 import com.rouddy.cashbook.relay.data.SourceType
 import com.rouddy.cashbook.relay.ingest.CardSource
 import com.rouddy.cashbook.relay.ingest.CashbookApi
+import com.rouddy.cashbook.relay.ingest.LibraryRule
 import com.rouddy.cashbook.relay.ingest.RuleMatcher
 import com.rouddy.cashbook.relay.ingest.TestResult
 import com.rouddy.cashbook.relay.parse.Field
@@ -78,6 +81,7 @@ import com.rouddy.cashbook.relay.parse.WILDCARD
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import java.io.IOException
 import java.time.LocalDate
 
 class RuleEditViewModel(ruleId: String?, source: SourceType) : ViewModel() {
@@ -90,6 +94,8 @@ class RuleEditViewModel(ruleId: String?, source: SourceType) : ViewModel() {
         private set
     val isNew = ruleId == null
     var loaded by mutableStateOf(ruleId == null)
+        private set
+    var saving by mutableStateOf(false)
         private set
 
     /** 가계부에서 받은 장부·카테고리·결제수단 목록. 없으면 직접 입력한다 */
@@ -173,17 +179,30 @@ class RuleEditViewModel(ruleId: String?, source: SourceType) : ViewModel() {
         return true
     }
 
+    fun chooseApp(pkg: String, label: String, sample: String?) {
+        if (pkg != rule.packageName) {
+            rule = rule.copy(name = "", importedRuleId = null, sample = sample.orEmpty())
+        }
+        rule = rule.copy(packageName = pkg, appLabel = label, sample = sample ?: rule.sample)
+    }
+
+    fun useLibraryRule(selected: LibraryRule) {
+        rule = selected.copyToDevice(rule)
+        format = TextFieldValue(rule.format)
+    }
+
     /** 저장. 문제가 있으면 메시지를 돌려준다. */
     suspend fun save(): String? {
+        if (saving) return "규칙 저장 중입니다"
         val r = rule
         if (r.source == SourceType.NOTIFICATION && r.packageName.isBlank()) return "알림을 받을 앱을 선택하세요"
+        if (r.source == SourceType.SMS && r.name.isBlank()) return "문자 규칙 이름을 입력하세요"
         RuleMatcher.formatError(r)?.let { return "형식 오류: $it" }
         val mappings = r.cardMappings
             .map { it.copy(match = it.match.trim(), card = it.card.trim()) }
             .filterNot { it.match.isEmpty() && it.card.isEmpty() }
         mappings.firstOrNull { it.match.isEmpty() }?.let { return "카드별 결제수단: '${it.card}'에 맞출 카드 값을 입력하세요" }
         mappings.firstOrNull { it.card.isEmpty() }?.let { return "카드별 결제수단: '${it.match}'의 결제수단을 고르세요" }
-        // 이름을 비우면 번호/앱 이름으로 채운다 (기록·실패 알림에 규칙 이름으로 보인다)
         val saved = r.copy(
             name = r.name.trim().ifEmpty { r.displayName() },
             keywords = r.keywords.trim(),
@@ -193,14 +212,23 @@ class RuleEditViewModel(ruleId: String?, source: SourceType) : ViewModel() {
             category = r.category.trim(),
             cardMappings = mappings,
         )
-        Graph.store.saveRule(saved)
-        original = saved
-        rule = saved
-        return null
+        saving = true
+        return try {
+            Graph.ruleLibrary.save(saved)
+            original = saved
+            rule = saved
+            null
+        } catch (e: BookException) {
+            e.message ?: "서버에 규칙을 저장하지 못했습니다"
+        } catch (_: IOException) {
+            "기기에 규칙을 저장하지 못했습니다"
+        } finally {
+            saving = false
+        }
     }
 
     suspend fun delete() {
-        Graph.store.deleteRule(rule.id)
+        Graph.ruleLibrary.delete(rule.id)
     }
 }
 
@@ -213,6 +241,7 @@ fun RuleEditScreen(ruleId: String?, source: SourceType, onDone: () -> Unit) {
     var confirmLeave by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var picker by remember { mutableStateOf<Picker?>(null) }
+    var showLibrary by remember { mutableStateOf(false) }
     val rule = vm.rule
     val test = remember(rule) { RuleMatcher.test(rule, rule.sample, LocalDate.now()) }
 
@@ -231,12 +260,18 @@ fun RuleEditScreen(ruleId: String?, source: SourceType, onDone: () -> Unit) {
                     if (!vm.isNew) {
                         IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, contentDescription = "삭제") }
                     }
-                    TextButton(onClick = {
+                    TextButton(enabled = vm.loaded && !vm.saving, onClick = {
                         scope.launch {
                             val error = vm.save()
                             if (error == null) onDone() else snackbar.showSnackbar(error)
                         }
-                    }) { Text("저장") }
+                    }) {
+                        Text(when {
+                            rule.importedRuleId != null -> "기기에 저장"
+                            vm.isNew || rule.serverOwnerId == null -> "서버에 저장"
+                            else -> "저장"
+                        })
+                    }
                 },
             )
         },
@@ -252,14 +287,18 @@ fun RuleEditScreen(ruleId: String?, source: SourceType, onDone: () -> Unit) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            OutlinedTextField(
-                value = rule.name,
-                onValueChange = { v -> vm.update { it.copy(name = v) } },
-                label = { Text("이름") },
-                placeholder = { Text(rule.copy(name = "").displayName()) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (source == SourceType.SMS) {
+                OutlinedTextField(
+                    value = rule.name,
+                    onValueChange = { v -> vm.update { it.copy(name = v) } },
+                    label = { Text("문자 규칙 이름") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (vm.isNew) {
+                    OutlinedButton(onClick = { showLibrary = true }) { Text("이름으로 서버 규칙 찾기") }
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("사용", Modifier.weight(1f))
                 Switch(checked = rule.enabled, onCheckedChange = { on -> vm.update { it.copy(enabled = on) } })
@@ -269,6 +308,12 @@ fun RuleEditScreen(ruleId: String?, source: SourceType, onDone: () -> Unit) {
             when (source) {
                 SourceType.SMS -> smsCapture?.RuleTarget(vm)
                 SourceType.NOTIFICATION -> NotificationTarget(vm, onPickApp = { picker = Picker.App })
+            }
+            if (vm.isNew && source == SourceType.NOTIFICATION && rule.packageName.isNotEmpty()) {
+                OutlinedButton(onClick = { showLibrary = true }) { Text("이 앱의 서버 규칙 보기") }
+            }
+            if (rule.importedRuleId != null) {
+                Text("서버에서 가져온 규칙은 이 기기에 저장됩니다.", style = MaterialTheme.typography.bodySmall)
             }
             OutlinedTextField(
                 value = rule.keywords,
@@ -295,8 +340,9 @@ fun RuleEditScreen(ruleId: String?, source: SourceType, onDone: () -> Unit) {
         Picker.App -> AppPickerDialog(
             onDismiss = { picker = null },
             onPick = { pkg, label, sample ->
-                vm.update { it.copy(packageName = pkg, appLabel = label, sample = sample ?: it.sample) }
+                vm.chooseApp(pkg, label, sample)
                 picker = null
+                if (vm.isNew) showLibrary = true
             },
         )
         Picker.Sample -> SamplePickerDialog(
@@ -308,6 +354,31 @@ fun RuleEditScreen(ruleId: String?, source: SourceType, onDone: () -> Unit) {
             },
         )
         null -> Unit
+    }
+
+    if (showLibrary) {
+        RuleLibraryPicker(
+            source = source,
+            initialName = if (source == SourceType.NOTIFICATION) rule.packageName else rule.name,
+            onDismiss = { showLibrary = false },
+            onCreate = {
+                vm.update { it.copy(importedRuleId = null) }
+                showLibrary = false
+            },
+            onPick = {
+                vm.useLibraryRule(it)
+                showLibrary = false
+            },
+        )
+    }
+    if (vm.saving) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("규칙 저장 중") },
+            text = { CircularProgressIndicator() },
+            confirmButton = {},
+            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+        )
     }
 
     if (confirmLeave) {
@@ -328,7 +399,7 @@ fun RuleEditScreen(ruleId: String?, source: SourceType, onDone: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("규칙 삭제") },
-            text = { Text("'${rule.displayName()}' 규칙을 지울까요?") },
+            text = { Text("이 기기에서 '${rule.displayName()}' 규칙을 지울까요?") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false

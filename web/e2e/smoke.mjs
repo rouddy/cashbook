@@ -128,7 +128,7 @@ await step('Google 로그인 (맞지 않는 요청 → 이유 표시, 로그인 
   await page.getByText('E2E 사용자').first().waitFor()
 })
 
-await step('대시보드: 가계부 지표·차트·예정 거래와 카드 탭 전환', async () => {
+await step('대시보드: 가계부 지표·카드 탭 전환과 선택 복원', async () => {
   await page.goto(`${BASE}/?month=2026-08`)
   await page.getByText('2026년 8월 소비').waitFor()
   await page.getByText('5,349,932원').first().waitFor()
@@ -153,6 +153,39 @@ await step('대시보드: 가계부 지표·차트·예정 거래와 카드 탭 
   await book.getByRole('tab', { name: '전체', selected: true }).waitFor()
   await book.getByRole('button', { name: '3개월 평균', pressed: true }).waitFor()
   await cards.waitFor({ state: 'hidden' })
+
+  const chartFilter = (name) => book.locator('section.panel', { has: page.getByRole('heading', { name, exact: true }) })
+    .locator('.category-filter')
+  const dailyFilter = chartFilter('일별 누적 소비')
+  const historyFilter = chartFilter('월별 소비 추이')
+  await book.locator('.refetching').waitFor({ state: 'hidden' })
+  await dailyFilter.locator('summary').click()
+  await dailyFilter.getByRole('checkbox').first().uncheck()
+  await historyFilter.locator('summary').click()
+  await historyFilter.getByRole('button', { name: '전체 해제' }).click()
+
+  await tabs.getByRole('tab', { name: '카드' }).click()
+  await page.goto(`${BASE}/?month=2026-08`)
+  await tabs.getByRole('tab', { name: '카드', selected: true }).waitFor()
+  await page.reload()
+  await tabs.getByRole('tab', { name: '카드', selected: true }).waitFor()
+
+  // 링크에서 선택을 지정하면 해당 화면에만 적용하고, 마지막으로 직접 고른 값은 보존한다.
+  await page.goto(`${BASE}/?month=2026-08&tab=book&ledger=default&avg=6`)
+  await book.getByRole('button', { name: '6개월 평균', pressed: true }).waitFor()
+  await book.getByRole('tab', { name: '전체', selected: false }).waitFor()
+  for (const filter of [dailyFilter, historyFilter]) {
+    await filter.locator('summary').filter({ hasText: '카테고리 전체' }).waitFor()
+  }
+
+  await page.goto(`${BASE}/?month=2026-08&tab=book`)
+  await book.getByRole('tab', { name: '전체', selected: true }).waitFor()
+  await book.getByRole('button', { name: '3개월 평균', pressed: true }).waitFor()
+  await dailyFilter.locator('summary').click()
+  await dailyFilter.getByRole('checkbox', { checked: false }).first().waitFor()
+  assert.equal(await dailyFilter.getByRole('checkbox', { checked: false }).count(), 1)
+  await dailyFilter.getByRole('checkbox', { checked: true }).first().waitFor()
+  await historyFilter.locator('summary').filter({ hasText: '카테고리 0개' }).waitFor()
 })
 
 await step('가계부: 금액 셀 직접 수정 후 되돌리기', async () => {

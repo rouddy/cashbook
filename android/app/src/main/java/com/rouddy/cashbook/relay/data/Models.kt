@@ -55,7 +55,14 @@ data class Rule(
     val cardMappings: List<CardMapping> = emptyList(),
     /** 규칙 화면의 시험용 샘플 (기기에만 저장) */
     val sample: String = "",
+    /** 업로드한 계정. 내가 올린 규칙은 기기와 서버에서 같은 id를 쓴다. */
+    val serverOwnerId: Int? = null,
+    /** 서버에서 가져와 기기에만 저장한 규칙의 원본 id */
+    val importedRuleId: String? = null,
 )
+
+@Serializable
+data class ReleasedRule(val id: String, val ownerId: Int)
 
 /** 카드 값 → 결제수단 한 줄. 예: `Deep Dream` → `신한 딥드림` */
 @Serializable
@@ -87,6 +94,8 @@ data class AppConfig(
     val mmsLastId: Long = -1,
     /** 마지막으로 받은 규칙 선택 목록 (서버에 연결되지 않을 때 씀) */
     val serverOptions: ServerOptions? = null,
+    /** 기기에서 삭제한 뒤 서버의 업로더 연결을 해제할 목록 */
+    val pendingRuleReleases: List<ReleasedRule> = emptyList(),
 )
 
 /**

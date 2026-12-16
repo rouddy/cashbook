@@ -171,6 +171,7 @@ private fun ApiTokenPane(contentPadding: PaddingValues, snackbar: SnackbarHostSt
         val newToken = token.trim()
         Graph.store.updateSettings { it.copy(token = newToken) }
         if (previousToken != newToken) Graph.book.reset()
+        Graph.ruleLibrary.scheduleSync(append = true)
         val failed = Graph.store.records().count { it.status == UploadStatus.FAILED }
         if (newToken.isNotEmpty() && failed > 0) {
             val action = snackbar.showSnackbar("저장했습니다. 실패한 ${failed}건이 있습니다", actionLabel = "다시 보내기")

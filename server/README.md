@@ -214,6 +214,7 @@ mcp_request '{"jsonrpc":"2.0","id":8,"method":"tools/call",
 erDiagram
     users ||--o{ ledgers : "계정별 데이터 (user_id)"
     users |o--o{ card_products : "만든 계정"
+    users |o--o{ app_rules : "업로드한 계정"
     card_products |o--o{ payment_methods : "카드 상품"
     card_products ||--o{ card_benefits : "혜택 항목"
     card_products ||--o{ card_tiers : "전월실적 구간"
@@ -415,6 +416,16 @@ erDiagram
         timestamptz created_at
         timestamptz last_used_at "null"
     }
+
+    app_rules {
+        string id PK "기기에서 만든 UUID"
+        int user_id FK "null, 업로드한 계정"
+        AppRuleSource source
+        string name "문자 규칙 이름 또는 앱 패키지 ID"
+        json definition "발신 조건과 파싱 형식"
+        bool globalized "다른 계정의 검색에 표시"
+        int revision "공개 검토에 쓰는 버전"
+    }
 ```
 
 `api_tokens`는 계정(`user_id`) 말고는 다른 테이블과 관계가 없습니다.
@@ -427,6 +438,7 @@ erDiagram
 |---|---|---|
 | 계정별 테이블의 `user_id` | `users` | CASCADE (계정을 지우면 그 계정 데이터도) |
 | `card_products.created_by` | `users` | SET NULL (그 뒤로는 관리자만 고침) |
+| `app_rules.user_id` | `users` | SET NULL (규칙과 공개 상태는 보존) |
 | `payment_methods.card_product_id` | `card_products` | SET NULL (앱은 고른 카드가 있는 상품을 지우지 않음) |
 | `categories.ledger_id`, `plan_items.ledger_id`, `recurring_rules.ledger_id` | `ledgers` | CASCADE |
 | `transactions.ledger_id` | `ledgers` | **RESTRICT** (거래가 있는 장부는 지울 수 없음) |
@@ -456,6 +468,7 @@ erDiagram
 | `ix_transactions_*` | `(date)`, `(ledger_id, date)`, `(payment_method_id, date)`, `(status, date)`, `(description)`, `(split_parent_id)`, `(transfer_ledger_id, date)` | 월별·카드별·상태별 조회, 가맹점 자동완성, 분할 묶음, 받은 이체 |
 | `ix_account_balances_account_date` | `account_balances (account_id, balance_date)` | 잔고 이력 |
 | `ix_transaction_benefits_card_benefit` | `transaction_benefits (card_benefit_id)` | 혜택별 거래 조회 |
+| `ix_app_rules_source_name` | `app_rules (source, name)` | 앱 패키지 ID·문자 규칙 이름 조회 |
 
 ### enum 값
 
@@ -495,6 +508,7 @@ erDiagram
 | `m20261120_000007_convert_legacy_plan` | 데이터만, 한 트랜잭션: 합계 제외 카테고리 → 같은 이름 장부로(거래·반복 규칙째), 월 수입 계획 → 정기수익 항목 매월 10일 반복 수입, 장부와 이름이 맞는 배분 → 매월 1일 장부 이체 반복(이번 달부터), 이체가 대신하는 받는 장부의 월 수입 삭제. 규칙은 `domain::legacy_plan`, 가져오기도 같은 규칙 |
 | `m20261120_000008_drop_excluded_from_spending` | `categories.excluded_from_spending` 삭제 |
 | `m20261122_000011_drop_api_token_scope` | `api_tokens.scope` 삭제: 토큰 권한을 하나로 합쳐 예전 자동 입력 전용(`INGEST`) 토큰도 GraphQL을 쓴다 |
+| `m20261216_000016_app_rules` | 안드로이드 문자·앱 알림 규칙, 업로더 연결, 공개 상태 저장 |
 
 스키마를 바꿀 때:
 
