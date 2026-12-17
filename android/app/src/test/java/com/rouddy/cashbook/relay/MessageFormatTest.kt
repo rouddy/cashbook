@@ -87,10 +87,18 @@ class MessageFormatTest {
     }
 
     @Test
-    fun maskedLast4IsDropped() {
+    fun maskedLast4IsKept() {
         val p = MessageFormat.compileTemplate("하나({끝자리})승인 {*} {금액}원").extract("하나(1*2*)승인 홍*동님 8,000원", today)!!
-        assertNull(p.last4)
+        assertEquals("1*2*", p.last4)
         assertEquals(8_000L, p.amount)
+    }
+
+    @Test
+    fun regexLast4KeepsMaskedDigitsButRejectsOtherValues() {
+        val f = MessageFormat.compileRegex("""\((?<last4>[^)]+)\)""")
+        assertEquals("1*2*", f.extract("(1*2*)", today)!!.last4)
+        assertNull(f.extract("(1*2)", today)!!.last4)
+        assertNull(f.extract("(1A2*)", today)!!.last4)
     }
 
     @Test

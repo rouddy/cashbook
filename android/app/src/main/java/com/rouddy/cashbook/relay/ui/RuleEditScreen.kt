@@ -578,7 +578,7 @@ private fun ServerValuesSection(vm: RuleEditViewModel, test: TestResult) {
         label = if (parsesCard && rule.cardMappings.isNotEmpty()) "기본 결제수단" else "결제수단",
         value = rule.card,
         choices = paymentChoices,
-        emptyLabel = if (parsesCard) "자동 ({끝자리}·{카드} 값 → 원문)" else "자동 (서버가 원문에서 찾음)",
+        emptyLabel = if (parsesCard) "자동 (숫자 끝자리·{카드} 값 → 원문)" else "자동 (서버가 원문에서 찾음)",
         onValueChange = { v -> vm.update { it.copy(card = v) } },
         supportingText = when {
             options == null -> "가계부의 결제수단 이름·별칭 또는 카드 끝 4자리. 비우면 서버가 찾습니다."
@@ -613,7 +613,7 @@ private fun CardMappingSection(vm: RuleEditViewModel, paymentChoices: List<Choic
                 value = m.match,
                 onValueChange = { v -> vm.updateMapping(i) { it.copy(match = v) } },
                 label = { Text("카드 값") },
-                placeholder = { Text("예: 1234") },
+                placeholder = { Text("1*2*") },
                 supportingText = if (m === matched) ({ Text("샘플과 맞음", color = MaterialTheme.colorScheme.primary) }) else null,
                 singleLine = true,
                 modifier = Modifier.weight(1f),

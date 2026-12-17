@@ -117,11 +117,11 @@ object RuleMatcher {
             .maxByOrNull { squash(it.match).length }
     }
 
-    /** 보낼 결제수단: 카드별 결제수단 → 규칙의 결제수단 → `{끝자리}` → `{카드}` */
+    /** 보낼 결제수단: 카드별 결제수단 → 규칙의 결제수단 → 숫자 4자리인 `{끝자리}` → `{카드}` */
     fun cardChoice(rule: Rule?, parsed: ParsedFields?): CardChoice? {
         rule?.let { cardMapping(it, parsed) }?.let { return CardChoice(it.card.trim(), CardSource.MAPPING, it) }
         rule?.card?.trim()?.takeIf(String::isNotEmpty)?.let { return CardChoice(it, CardSource.RULE) }
-        parsed?.last4?.let { return CardChoice(it, CardSource.LAST4) }
+        parsed?.last4?.takeIf { it.all(Char::isDigit) }?.let { return CardChoice(it, CardSource.LAST4) }
         parsed?.card?.let { return CardChoice(it, CardSource.CARD) }
         return null
     }
