@@ -151,6 +151,8 @@ class RuleMatcherTest {
         val noDefault = multi.copy(card = "")
         val msg = IncomingMessage(SourceType.NOTIFICATION, "com.shcard.smartpay", body = "국민카드(9999) 12,500원 스타벅스")
         assertEquals("9999", (RuleMatcher.decide(listOf(noDefault), msg, today) as Decision.Upload).payload["card"]!!.jsonPrimitive.content)
+        val masked = msg.copy(body = "국민카드(9*9*) 12,500원 스타벅스")
+        assertEquals("국민카드", (RuleMatcher.decide(listOf(noDefault), masked, today) as Decision.Upload).payload["card"]!!.jsonPrimitive.content)
 
         val preview = RuleMatcher.test(multi, "신한카드 Deep Dream(1234) 12,500원 스타벅스", today)
         assertEquals(CardSource.MAPPING, preview.card!!.source)
@@ -160,6 +162,35 @@ class RuleMatcherTest {
         assertFalse(RuleMatcher.capturesCard(multi.copy(parseMode = ParseMode.SERVER)))
         // 원문만 보낼 때는 뽑은 값이 없으니 규칙의 결제수단
         assertEquals(CardSource.RULE, RuleMatcher.test(multi.copy(sendRawIfUnmatched = true), "다른 알림", today).card!!.source)
+    }
+
+    @Test
+    fun maskedLast4SelectsMappingForNotification() {
+        val rule = Rule(
+            source = SourceType.NOTIFICATION,
+            packageName = "test.hana",
+            format = "결제 안내\n이용 ({*}{끝자리}) {금액}원",
+            card = "기본 카드",
+            cardMappings = listOf(CardMapping(match = "1*2*", card = "MG+S")),
+        )
+        val notification = IncomingMessage(SourceType.NOTIFICATION, rule.packageName, "결제 안내", "이용 (카드번호1*2*) 8,000원")
+
+        val upload = RuleMatcher.decide(listOf(rule), notification, today) as Decision.Upload
+        assertEquals("MG+S", upload.payload["card"]?.jsonPrimitive?.content)
+        assertEquals(notification.fullText, upload.payload["text"]?.jsonPrimitive?.content)
+        val preview = RuleMatcher.test(rule, notification.fullText, today)
+        assertEquals("1*2*", preview.parsed?.last4)
+        assertEquals(CardSource.MAPPING, preview.card?.source)
+
+        val otherCard = notification.copy(body = "이용 (카드번호1*3*) 8,000원")
+        val defaultUpload = RuleMatcher.decide(listOf(rule), otherCard, today) as Decision.Upload
+        assertEquals("기본 카드", defaultUpload.payload["card"]?.jsonPrimitive?.content)
+        val autoUpload = RuleMatcher.decide(listOf(rule.copy(card = "")), otherCard, today) as Decision.Upload
+        assertNull(autoUpload.payload["card"])
+
+        val unmasked = notification.copy(body = "이용 (카드번호1123) 8,000원")
+        val numericUpload = RuleMatcher.decide(listOf(rule.copy(card = "")), unmasked, today) as Decision.Upload
+        assertEquals("1123", numericUpload.payload["card"]?.jsonPrimitive?.content)
     }
 
     @Test

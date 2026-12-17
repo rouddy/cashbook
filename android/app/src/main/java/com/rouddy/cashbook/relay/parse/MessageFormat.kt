@@ -15,7 +15,7 @@ enum class Field(val token: String, val group: String, val aliases: List<String>
     TIME("시각", "time", listOf("시간", "time"), "12:34"),
     INSTALLMENT("할부", "installment", listOf("installment"), "일시불, 03개월"),
     CARD("카드", "card", listOf("card"), "카드 이름"),
-    LAST4("끝자리", "last4", listOf("last4"), "카드번호 끝 4자리");
+    LAST4("끝자리", "last4", listOf("last4"), "카드번호 끝 4자리 (1234, 1*2*)");
 
     val placeholder: String get() = "{$token}"
 
@@ -37,6 +37,7 @@ data class ParsedFields(
     val time: String? = null,
     val installmentMonths: Int? = null,
     val card: String? = null,
+    /** 카드번호 끝 4자리. 알림에서 가려진 자리는 `*`로 남긴다. */
     val last4: String? = null,
 )
 
@@ -58,7 +59,7 @@ class CompiledFormat internal constructor(val pattern: Pattern, val groups: Set<
             time = g(Field.TIME)?.let(MessageFormat::parseTime),
             installmentMonths = g(Field.INSTALLMENT)?.let(MessageFormat::parseInstallment),
             card = g(Field.CARD),
-            last4 = g(Field.LAST4)?.takeIf { it.length == 4 && it.all(Char::isDigit) },
+            last4 = g(Field.LAST4)?.takeIf { it.length == 4 && it.all { char -> char.isDigit() || char == '*' } },
         )
     }
 }
