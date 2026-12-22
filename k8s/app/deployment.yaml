@@ -8,6 +8,7 @@ metadata:
 spec:
   # SQLite는 한 프로세스만 쓴다. MySQL이어도 로그인 실패 제한(메모리)·세션 키(RWO PVC) 때문에 1개로 둔다.
   replicas: 1
+  revisionHistoryLimit: 1
   # 새 Pod가 뜨기 전에 기존 Pod를 내린다 (같은 DB 파일을 두 Pod가 열지 않도록, RWO 볼륨 재연결)
   strategy:
     type: Recreate
