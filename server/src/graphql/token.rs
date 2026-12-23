@@ -66,6 +66,11 @@ impl TokenMutation {
     /// 연결 끊기: 그 앱의 액세스·리프레시 토큰이 바로 무효가 된다
     async fn revoke_connected_app(&self, ctx: &Context<'_>, id: i32) -> Result<bool> {
         let uid = uid(ctx)?;
-        Ok(oauth_grant::Entity::delete_many().of_user(uid).filter(oauth_grant::Column::Id.eq(id)).exec(db(ctx)).await?.rows_affected > 0)
+        let revoked =
+            oauth_grant::Entity::delete_many().of_user(uid).filter(oauth_grant::Column::Id.eq(id)).exec(db(ctx)).await?.rows_affected > 0;
+        if revoked {
+            crate::mcp::auth::log_revocation(id);
+        }
+        Ok(revoked)
     }
 }

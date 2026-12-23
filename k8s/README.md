@@ -525,6 +525,16 @@ k8s/scripts/deploy-web.sh --dist cashbook_web_0.0.2.zip
 | 로그인 후 바로 풀림 | HTTP로 접속 중인데 `CASHBOOK_SECURE_COOKIE=1` (Secure 쿠키는 HTTPS에서만). port-forward로 볼 때는 `localhost` 주소 사용 |
 | 저장(API)이 403 "다른 사이트에서 보낸 요청" | 접속한 주소가 `CASHBOOK_ALLOWED_ORIGINS`·Host와 다름 (다른 도메인으로도 열면 쉼표로 추가) |
 
+### MCP 앱이 다시 인증을 요구할 때
+
+서버의 [OAuth 진단 로그](../server/README.md#mcp-oauth-갱신과-진단-로그)에서 재인증 직전의 `grant_id`와 `client_db_id`를 확인합니다.
+
+```bash
+kubectl -n cashbook logs deployment/cashbook --since=24h | grep -F '"event":"mcp_oauth"'
+```
+
+`operation=access`에서 `expired`가 발생해도 같은 연결에서 `refresh_token`의 `rotated`나 `joined`가 뒤따르면 갱신이 성공한 것입니다. 실패한 요청은 `status`, `error`, `reason`을 함께 봅니다. 이 명령은 현재 Pod에 남은 로그만 보여 줍니다. Pod가 교체되기 전 기록을 보관하려면 별도 로그 수집이 필요합니다.
+
 ## 지우기
 
 ```bash

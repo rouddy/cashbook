@@ -36,6 +36,8 @@ pub struct AppState {
     pub http: reqwest::Client,
     /// MCP OAuth 인가 코드 (5분, 메모리)
     pub oauth_codes: mcp::auth::CodeStore,
+    /// 처리 중인 MCP OAuth 리프레시 요청
+    pub oauth_refreshes: mcp::auth::RefreshStore,
 }
 
 impl AppState {
@@ -45,7 +47,7 @@ impl AppState {
             .user_agent(concat!("cashbook/", env!("CARGO_PKG_VERSION")))
             .build()
             .expect("http client");
-        Self { config, db, http, oauth_codes: mcp::auth::CodeStore::default() }
+        Self { config, db, http, oauth_codes: mcp::auth::CodeStore::default(), oauth_refreshes: mcp::auth::RefreshStore::default() }
     }
 }
 

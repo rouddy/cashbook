@@ -139,6 +139,24 @@ flowchart LR
 
 403 사유는 `ForbiddenReason`으로 요청 로컬 캐시에 남기고, `/api` catcher가 `{"ok": false, "error": "..."}`로 돌려줍니다.
 
+#### MCP OAuth 갱신과 진단 로그
+
+액세스 토큰은 1시간, 리프레시 토큰은 마지막 발급부터 90일간 유효합니다. 같은 서버에서 동일한 리프레시 토큰으로 갱신 요청을 동시에 처리하면 한 번만 교체합니다. 각 요청에서 클라이언트 인증과 리소스·범위를 확인하고, 대기한 요청에는 새 연결 정보가 DB에서 여전히 유효할 때만 같은 토큰 쌍을 반환합니다. 교체가 끝난 뒤 이전 토큰을 다시 보내면 `invalid_grant`로 거절합니다.
+
+진행 중인 요청만 메모리에서 결과를 공유합니다. DB에는 해시만 저장하며, 갱신 시 기존 해시가 여전히 일치하는 행만 수정합니다. 별도 프로세스에서 같은 토큰을 동시에 교체하려 해도 먼저 저장한 결과가 유지됩니다.
+
+서버는 `event`가 `mcp_oauth`인 JSON을 표준 오류에 한 줄씩 기록합니다. `at`은 UTC 시각이고, `client_db_id`와 `grant_id`는 각각 클라이언트와 연결의 내부 번호입니다. 확인되지 않은 값은 `null`입니다. `client`는 등록 이름이 알려진 앱과 일치할 때만 붙이는 참고용 표시이며 그 외에는 `other`입니다. 토큰·해시·인가 코드·클라이언트 비밀·계정 정보·요청 본문은 이 로그에 포함하지 않습니다.
+
+| `operation` | `reason` | 의미 |
+|---|---|---|
+| `register` / `authorize` / `authorization_code` | `registered` / `approved` / `issued` | 앱 등록, 사용자 승인, 처음 토큰 발급 |
+| `refresh_token` | `rotated` / `joined` | 새 토큰 발급 / 겹친 요청에 같은 결과 반환 |
+| `refresh_token` | `changed_or_revoked` | 조회 후 저장하기 전에 다른 요청이 이미 갱신하거나 연결을 해제함 |
+| `access` / `refresh_token` | `expired` | 해당 종류의 토큰이 만료됨. 액세스 만료 뒤 갱신이 성공하면 정상 |
+| `access` / `refresh_token` | `unknown_or_revoked` | 해당 토큰으로 현재 연결을 찾지 못함. 이미 교체한 토큰, 잘못된 값, 해제된 연결은 이 기록만으로 구분할 수 없음 |
+| `refresh_token` / `authorization_code` | `unknown_client` / `secret_mismatch` / `client_mismatch` / `resource_mismatch` | 미등록 앱, 비밀 불일치, 앱 불일치, 대상 서버 불일치 |
+| `revoke` | `revoked` | 설정에서 연결 해제 |
+
 #### HTTPS에서 `curl`로 도구 호출하기
 
 아래 예제는 배포 서버의 MCP 주소를 사용합니다. 가계부의 **설정 → API 토큰**에서 토큰을 발급한 뒤, 아래 명령을 실행하는 터미널에서 입력합니다.
