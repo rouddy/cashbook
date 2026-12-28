@@ -17,6 +17,9 @@ export default function Login() {
           <span className="brand-mark">₩</span>
           가계부
         </div>
+        <p style={{ margin: '0 0 8px' }}>
+          수입과 지출을 기록하고 월별 예산과 카드 결제 내역을 확인할 수 있습니다.
+        </p>
         <p className="muted" style={{ margin: '0 0 16px', fontSize: 13 }}>
           Google 계정으로 로그인합니다. 처음 로그인하면 그 계정의 장부가 새로 만들어집니다.
         </p>
@@ -28,6 +31,13 @@ export default function Login() {
         <a className="btn primary" style={{ width: '100%', textDecoration: 'none' }} href={googleLoginUrl(next)}>
           Google로 로그인
         </a>
+        <nav
+          aria-label="서비스 문서"
+          style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '4px 16px', marginTop: 16 }}
+        >
+          <a href="/privacy.html">개인정보처리방침</a>
+          <a href="/terms.html">이용약관</a>
+        </nav>
       </div>
     </div>
   )
