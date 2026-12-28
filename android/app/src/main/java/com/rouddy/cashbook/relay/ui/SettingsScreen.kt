@@ -152,6 +152,7 @@ private fun ApiTokenPane(contentPadding: PaddingValues, snackbar: SnackbarHostSt
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
+    val termsOfServiceUrl = stringResource(R.string.terms_of_service_url)
     val scope = rememberCoroutineScope()
     var loaded by rememberSaveable { mutableStateOf(false) }
     var token by rememberSaveable { mutableStateOf("") }
@@ -178,6 +179,14 @@ private fun ApiTokenPane(contentPadding: PaddingValues, snackbar: SnackbarHostSt
             if (action == SnackbarResult.ActionPerformed) Ingestor.resendFailed(context)
         } else {
             snackbar.showSnackbar("저장했습니다")
+        }
+    }
+
+    fun openDocument(url: String) {
+        try {
+            uriHandler.openUri(url)
+        } catch (_: IllegalArgumentException) {
+            scope.launch { snackbar.showSnackbar("브라우저에서 열어 주세요. $url") }
         }
     }
 
@@ -236,12 +245,9 @@ private fun ApiTokenPane(contentPadding: PaddingValues, snackbar: SnackbarHostSt
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        TextButton(onClick = {
-            try {
-                uriHandler.openUri(privacyPolicyUrl)
-            } catch (_: IllegalArgumentException) {
-                scope.launch { snackbar.showSnackbar("브라우저에서 열어 주세요. $privacyPolicyUrl") }
-            }
-        }) { Text("개인정보처리방침") }
+        Column {
+            TextButton(onClick = { openDocument(privacyPolicyUrl) }) { Text("개인정보처리방침") }
+            TextButton(onClick = { openDocument(termsOfServiceUrl) }) { Text("이용약관") }
+        }
     }
 }

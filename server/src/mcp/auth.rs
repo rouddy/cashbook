@@ -12,6 +12,9 @@
 //! 인가 코드는 메모리에 5분만 둔다 (서버 한 대 — replicas 1. 재시작되면 다시 승인).
 //! Google 로그인을 설정하지 않은 로컬 실행에서는 `/api/mcp`에 API 토큰으로 연결한다.
 
+mod diagnostics;
+mod refresh;
+
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::sync::Mutex;
@@ -37,6 +40,8 @@ use crate::auth::{Auth, SESSION_COOKIE, bearer_token, host_allowed_without_auth,
 use crate::config::AppConfig;
 use crate::entity::{oauth_client, oauth_grant, user};
 use crate::graphql::CurrentUser;
+use diagnostics::Diagnostic;
+pub use refresh::RefreshStore;
 
 /// 발급하는 유일한 범위: 조회
 pub const SCOPE: &str = "cashbook:read";
@@ -168,7 +173,8 @@ fn valid_redirect_uri(uri: &str) -> bool {
     }
 }
 
-fn oauth_error(status: Status, error: &str, description: &str) -> (Status, Json<Value>) {
+fn oauth_error(status: Status, error: &'static str, description: &str) -> (Status, Json<Value>) {
+    Diagnostic::new("register").write(status, "rejected", Some(error));
     (status, Json(json!({ "error": error, "error_description": description })))
 }
 
@@ -220,15 +226,15 @@ async fn register(state: &State<AppState>, body: String) -> (Status, Json<Value>
     };
     let name: String = req.client_name.as_deref().map(str::trim).filter(|n| !n.is_empty()).unwrap_or("MCP 클라이언트").chars().take(100).collect();
     let db = &state.db;
-    if let Err(e) = cleanup(db).await {
-        eprintln!("OAuth 정리 실패: {e}");
+    if cleanup(db).await.is_err() {
+        Diagnostic::new("cleanup").write(Status::InternalServerError, "database_error", Some("server_error"));
     }
     match oauth_client::Entity::find().count(db).await {
         Ok(n) if n >= MAX_CLIENTS => {
             return oauth_error(Status::ServiceUnavailable, "temporarily_unavailable", "등록된 클라이언트가 너무 많습니다");
         }
         Ok(_) => {}
-        Err(e) => return oauth_error(Status::InternalServerError, "server_error", &e.to_string()),
+        Err(_) => return oauth_error(Status::InternalServerError, "server_error", "클라이언트 조회에 실패했습니다"),
     }
     let client_id = format!("cbc_{}", random(32));
     let now = Utc::now();
@@ -242,9 +248,11 @@ async fn register(state: &State<AppState>, body: String) -> (Status, Json<Value>
     }
     .insert(db)
     .await;
-    if let Err(e) = saved {
-        return oauth_error(Status::InternalServerError, "server_error", &e.to_string());
-    }
+    let saved = match saved {
+        Ok(saved) => saved,
+        Err(_) => return oauth_error(Status::InternalServerError, "server_error", "클라이언트 등록에 실패했습니다"),
+    };
+    Diagnostic::new("register").client(saved.id, &saved.name).write(Status::Created, "registered", None);
     let mut body = json!({
         "client_id": client_id,
         "client_id_issued_at": now.timestamp(),
@@ -476,6 +484,7 @@ async fn authorize_submit(state: &State<AppState>, cookies: &CookieJar<'_>, same
         Err(Invalid::Redirect(to)) => return AuthorizeReply::Redirect(Redirect::to(to)),
     };
     if params.decision.as_deref() != Some("approve") {
+        Diagnostic::new("authorize").client(req.client.id, &req.client.name).write(Status::SeeOther, "denied", Some("access_denied"));
         let to = error_redirect(base, &req.redirect_uri, req.state.as_deref(), "access_denied", "사용자가 연결을 거부했습니다");
         return AuthorizeReply::Redirect(Redirect::to(to));
     }
@@ -494,6 +503,7 @@ async fn authorize_submit(state: &State<AppState>, cookies: &CookieJar<'_>, same
             expires_at: Utc::now().timestamp() + CODE_MINUTES * 60,
         },
     );
+    Diagnostic::new("authorize").client(req.client.id, &req.client.name).write(Status::SeeOther, "approved", None);
     let mut out = vec![("code", code.as_str()), ("iss", base)];
     if let Some(s) = req.state.as_deref() {
         out.push(("state", s));
@@ -550,22 +560,20 @@ impl TokenReply {
     fn new(status: Status, body: Value) -> Self {
         Self { body: (status, body.to_string()), cache: Header::new("Cache-Control", "no-store"), pragma: Header::new("Pragma", "no-cache") }
     }
-
-    fn error(status: Status, error: &str, description: &str) -> Self {
-        Self::new(status, json!({ "error": error, "error_description": description }))
-    }
 }
 
-fn token_error(error: &str, description: &str) -> TokenReply {
-    let status = if error == "invalid_client" { Status::Unauthorized } else { Status::BadRequest };
-    TokenReply::error(status, error, description)
+struct TokenError {
+    status: Status,
+    error: &'static str,
+    description: &'static str,
 }
 
 async fn authenticate_client(
     db: &DatabaseConnection,
     basic: Option<(String, String)>,
     form: &TokenForm,
-) -> Result<oauth_client::Model, TokenReply> {
+    log: Diagnostic,
+) -> Result<oauth_client::Model, TokenError> {
     let (id, secret) = match basic {
         Some((id, secret)) => (id, Some(secret)),
         None => (form.client_id.clone().unwrap_or_default(), form.client_secret.clone()),
@@ -574,12 +582,12 @@ async fn authenticate_client(
         .filter(oauth_client::Column::ClientId.eq(id))
         .one(db)
         .await
-        .map_err(|e| TokenReply::error(Status::InternalServerError, "server_error", &e.to_string()))?
-        .ok_or_else(|| token_error("invalid_client", "등록되지 않은 클라이언트입니다"))?;
+        .map_err(|_| log.db_error())?
+        .ok_or_else(|| log.reject("invalid_client", "unknown_client", "등록되지 않은 클라이언트입니다"))?;
     if let Some(hash) = &client.secret_hash
         && secret.as_deref().map(sha256_hex).as_ref() != Some(hash)
     {
-        return Err(token_error("invalid_client", "client_secret이 맞지 않습니다"));
+        return Err(log.client(client.id, &client.name).reject("invalid_client", "secret_mismatch", "client_secret이 맞지 않습니다"));
     }
     Ok(client)
 }
@@ -603,28 +611,37 @@ fn token_body(t: &IssuedTokens) -> Value {
     })
 }
 
-async fn exchange_code(state: &AppState, base: &str, client: &oauth_client::Model, form: &TokenForm) -> Result<Value, TokenReply> {
-    let code = form.code.as_deref().ok_or_else(|| token_error("invalid_request", "code가 없습니다"))?;
+async fn exchange_code(
+    state: &AppState,
+    base: &str,
+    client: &oauth_client::Model,
+    form: &TokenForm,
+    log: Diagnostic,
+) -> Result<Value, TokenError> {
+    let code = form.code.as_deref().ok_or_else(|| log.reject("invalid_request", "missing_code", "code가 없습니다"))?;
     // 맞지 않아도 코드는 한 번 쓰면 끝
-    let pending = state.oauth_codes.take(code).ok_or_else(|| token_error("invalid_grant", "인가 코드가 없거나 만료됐습니다"))?;
+    let pending = state
+        .oauth_codes
+        .take(code)
+        .ok_or_else(|| log.reject("invalid_grant", "unknown_or_expired_code", "인가 코드가 없거나 만료됐습니다"))?;
     if pending.client != client.id {
-        return Err(token_error("invalid_grant", "다른 클라이언트의 인가 코드입니다"));
+        return Err(log.reject("invalid_grant", "client_mismatch", "다른 클라이언트의 인가 코드입니다"));
     }
     if form.redirect_uri.as_deref().is_some_and(|r| r != pending.redirect_uri) {
-        return Err(token_error("invalid_grant", "redirect_uri가 승인 요청과 다릅니다"));
+        return Err(log.reject("invalid_grant", "redirect_mismatch", "redirect_uri가 승인 요청과 다릅니다"));
     }
-    let verifier = form.code_verifier.as_deref().ok_or_else(|| token_error("invalid_request", "code_verifier가 없습니다"))?;
+    let verifier = form.code_verifier.as_deref().ok_or_else(|| log.reject("invalid_request", "missing_verifier", "code_verifier가 없습니다"))?;
     if crate::oauth::challenge(verifier) != pending.challenge {
-        return Err(token_error("invalid_grant", "PKCE 검증에 실패했습니다"));
+        return Err(log.reject("invalid_grant", "pkce_mismatch", "PKCE 검증에 실패했습니다"));
     }
     if let Some(r) = form.resource.as_deref()
         && canonical_resource(base, r).as_deref() != Some(pending.resource.as_str())
     {
-        return Err(token_error("invalid_target", "승인한 리소스와 다릅니다"));
+        return Err(log.reject("invalid_target", "resource_mismatch", "승인한 리소스와 다릅니다"));
     }
     let tokens = new_tokens();
     let now = Utc::now();
-    oauth_grant::ActiveModel {
+    let grant = oauth_grant::ActiveModel {
         user_id: Set(pending.user_id),
         oauth_client_id: Set(client.id),
         client_name: Set(client.name.clone()),
@@ -640,61 +657,37 @@ async fn exchange_code(state: &AppState, base: &str, client: &oauth_client::Mode
     }
     .insert(&state.db)
     .await
-    .map_err(|e| TokenReply::error(Status::InternalServerError, "server_error", &e.to_string()))?;
+    .map_err(|_| log.db_error())?;
+    log.grant(grant.id).write(Status::Ok, "issued", None);
     Ok(token_body(&tokens))
 }
 
-async fn refresh(state: &AppState, base: &str, client: &oauth_client::Model, form: &TokenForm) -> Result<Value, TokenReply> {
-    let token = form.refresh_token.as_deref().ok_or_else(|| token_error("invalid_request", "refresh_token이 없습니다"))?;
-    let db = &state.db;
-    let server_error = |e: DbErr| TokenReply::error(Status::InternalServerError, "server_error", &e.to_string());
-    let grant = oauth_grant::Entity::find()
-        .filter(oauth_grant::Column::RefreshHash.eq(sha256_hex(token)))
-        .one(db)
-        .await
-        .map_err(server_error)?
-        .ok_or_else(|| token_error("invalid_grant", "연결이 끊겼거나 리프레시 토큰이 맞지 않습니다"))?;
-    if grant.oauth_client_id != client.id {
-        return Err(token_error("invalid_grant", "다른 클라이언트의 리프레시 토큰입니다"));
+async fn issue_token(state: &AppState, basic: BasicCredentials, form: &TokenForm) -> Result<Value, TokenError> {
+    let Some(base) = issuer(&state.config) else {
+        return Err(Diagnostic::new("token").reject("not_found", "disabled", "OAuth를 쓰지 않는 서버입니다"));
+    };
+    let (log, pending) = match form.grant_type.as_deref() {
+        Some("authorization_code") => (Diagnostic::new("authorization_code"), None),
+        Some("refresh_token") => (Diagnostic::new("refresh_token"), form.refresh_token.as_deref().map(|t| state.oauth_refreshes.join(t))),
+        _ => (Diagnostic::new("token"), None),
+    };
+    let client = authenticate_client(&state.db, basic.0, form, log).await?;
+    let log = log.client(client.id, &client.name);
+    match form.grant_type.as_deref() {
+        Some("authorization_code") => exchange_code(state, base, &client, form, log).await,
+        Some("refresh_token") => {
+            let pending = pending.ok_or_else(|| log.reject("invalid_request", "missing_refresh_token", "refresh_token이 없습니다"))?;
+            state.oauth_refreshes.refresh(&state.db, &pending, base, client.id, form.resource.as_deref(), log).await
+        }
+        _ => Err(log.reject("unsupported_grant_type", "unsupported_grant_type", "authorization_code, refresh_token만 지원합니다")),
     }
-    let now = Utc::now();
-    if grant.refresh_expires_at < now {
-        oauth_grant::Entity::delete_by_id(grant.id).exec(db).await.map_err(server_error)?;
-        return Err(token_error("invalid_grant", "오래 쓰지 않아 연결이 만료됐습니다. 다시 연결하세요"));
-    }
-    if let Some(r) = form.resource.as_deref()
-        && canonical_resource(base, r).as_deref() != Some(grant.resource.as_str())
-    {
-        return Err(token_error("invalid_target", "승인한 리소스와 다릅니다"));
-    }
-    let tokens = new_tokens();
-    let mut active: oauth_grant::ActiveModel = grant.into();
-    active.access_hash = Set(sha256_hex(&tokens.access));
-    active.access_expires_at = Set(now + Duration::minutes(ACCESS_MINUTES));
-    active.refresh_hash = Set(sha256_hex(&tokens.refresh));
-    active.refresh_expires_at = Set(now + Duration::days(REFRESH_DAYS));
-    active.update(db).await.map_err(server_error)?;
-    Ok(token_body(&tokens))
 }
 
 #[post("/oauth/token", data = "<form>")]
 async fn token(state: &State<AppState>, basic: BasicCredentials, form: Form<TokenForm>) -> TokenReply {
-    let Some(base) = issuer(&state.config) else {
-        return TokenReply::error(Status::NotFound, "not_found", "OAuth를 쓰지 않는 서버입니다");
-    };
-    let form = form.into_inner();
-    let client = match authenticate_client(&state.db, basic.0, &form).await {
-        Ok(c) => c,
-        Err(reply) => return reply,
-    };
-    let result = match form.grant_type.as_deref() {
-        Some("authorization_code") => exchange_code(state, base, &client, &form).await,
-        Some("refresh_token") => refresh(state, base, &client, &form).await,
-        _ => Err(token_error("unsupported_grant_type", "authorization_code, refresh_token만 지원합니다")),
-    };
-    match result {
+    match issue_token(state, basic, &form).await {
         Ok(body) => TokenReply::new(Status::Ok, body),
-        Err(reply) => reply,
+        Err(e) => TokenReply::new(e.status, json!({ "error": e.error, "error_description": e.description })),
     }
 }
 
@@ -727,14 +720,32 @@ async fn caller_for_token(state: &AppState, token: &str) -> Result<Option<Auth>,
         return Ok(Some(auth));
     }
     let Some(base) = issuer(&state.config) else { return Ok(None) };
+    let log = Diagnostic::new("access");
     let Some(grant) = oauth_grant::Entity::find().filter(oauth_grant::Column::AccessHash.eq(sha256_hex(token))).one(&state.db).await? else {
+        if token.starts_with("cba_") {
+            log.write(Status::Unauthorized, "unknown_or_revoked", Some("invalid_token"));
+        }
         return Ok(None);
     };
+    let log = log.client(grant.oauth_client_id, &grant.client_name).grant(grant.id);
     let now = Utc::now();
-    if grant.access_expires_at < now || grant.resource != mcp_resource(base) || !grant.scope.split(' ').any(|s| s == SCOPE) {
+    let failure = if grant.access_expires_at <= now {
+        Some("expired")
+    } else if grant.resource != mcp_resource(base) {
+        Some("resource_mismatch")
+    } else if !grant.scope.split(' ').any(|s| s == SCOPE) {
+        Some("scope_mismatch")
+    } else {
+        None
+    };
+    if let Some(reason) = failure {
+        log.write(Status::Unauthorized, reason, Some("invalid_token"));
         return Ok(None);
     }
-    let Some(auth) = Auth::for_user_id(state, grant.user_id).await? else { return Ok(None) };
+    let Some(auth) = Auth::for_user_id(state, grant.user_id).await? else {
+        log.write(Status::Unauthorized, "user_missing", Some("invalid_token"));
+        return Ok(None);
+    };
     if grant.last_used_at.is_none_or(|at| now - at > Duration::minutes(1)) {
         let mut active: oauth_grant::ActiveModel = grant.into();
         active.last_used_at = Set(Some(now));
@@ -761,12 +772,16 @@ impl<'r> FromRequest<'r> for McpCaller {
         Outcome::Success(match caller_for_token(state, token).await {
             Ok(Some(auth)) => McpCaller::User(auth.current_user()),
             Ok(None) => McpCaller::Unauthorized { invalid_token: true },
-            Err(e) => {
-                eprintln!("MCP 인증 확인 실패: {e}");
+            Err(_) => {
+                Diagnostic::new("access").write(Status::InternalServerError, "database_error", Some("server_error"));
                 McpCaller::Error
             }
         })
     }
+}
+
+pub(crate) fn log_revocation(grant_id: i32) {
+    Diagnostic::new("revoke").grant(grant_id).write(Status::Ok, "revoked", None);
 }
 
 /// `/api` 아래: 등록·토큰
@@ -781,15 +796,15 @@ pub fn root_routes() -> Vec<Route> {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
+    use chrono::{Duration, Utc};
     use rocket::http::{ContentType, Cookie, Header, Status};
     use rocket::local::asynchronous::{Client, LocalResponse};
-    use sea_orm::{ActiveModelTrait, DatabaseConnection, Set};
+    use sea_orm::{ActiveModelTrait, DatabaseConnection, EntityTrait, Set};
     use serde_json::{Value, json};
 
     use crate::auth::{SESSION_COOKIE, session_value};
     use crate::config::{AppConfig, GoogleConfig};
-    use crate::entity::{ledger, user};
+    use crate::entity::{OfUser, ledger, oauth_grant, user};
     use crate::{AppState, build_rocket};
 
     const BASE: &str = "https://cash.example.com";
@@ -918,6 +933,25 @@ mod tests {
             ("resource", resource.as_str()),
         ];
         token(c, &body, None).await
+    }
+
+    async fn public_client(c: &Client) -> String {
+        let body = json!({ "client_name": "Codex", "redirect_uris": [CHATGPT], "token_endpoint_auth_method": "none" });
+        let (status, registered) = register(c, body).await;
+        assert_eq!(status, Status::Created);
+        registered["client_id"].as_str().unwrap().to_owned()
+    }
+
+    async fn connect(c: &Client, client_id: &str, user: i32) -> Value {
+        let code = approve(c, client_id, user).await;
+        let (status, issued) = exchange(c, client_id, &code, VERIFIER).await;
+        assert_eq!(status, Status::Ok);
+        issued
+    }
+
+    async fn renew(c: &Client, client_id: &str, tokens: &Value) -> (Status, Value) {
+        let refresh = tokens["refresh_token"].as_str().unwrap();
+        token(c, &[("grant_type", "refresh_token"), ("refresh_token", refresh), ("client_id", client_id)], None).await
     }
 
     async fn mcp(c: &Client, bearer: Option<&str>, method: &str, params: Value) -> (Status, Option<String>, Value) {
@@ -1164,6 +1198,117 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn concurrent_refreshes_share_one_rotation() {
+        let c = client().await;
+        let id = public_client(&c).await;
+        let original = connect(&c, &id, 1).await;
+        let ((a, first), (b, second)) = tokio::join!(renew(&c, &id, &original), renew(&c, &id, &original));
+        assert_eq!((a, b), (Status::Ok, Status::Ok));
+        assert!(first == second, "동시 요청에는 같은 토큰 쌍을 돌려줘야 한다");
+        assert!(first["refresh_token"] != original["refresh_token"]);
+        assert!(first["access_token"] != original["access_token"]);
+        assert_eq!(ledger_names(&c, first["access_token"].as_str().unwrap()).await, ["하나 장부"]);
+
+        // 이미 끝난 갱신에 예전 토큰으로 다시 합류할 수 없다. 새 토큰은 정상적으로 이어서 갱신된다.
+        let (status, error) = renew(&c, &id, &original).await;
+        assert_eq!((status, error["error"].as_str()), (Status::BadRequest, Some("invalid_grant")));
+        let (status, next) = renew(&c, &id, &second).await;
+        assert_eq!(status, Status::Ok);
+        assert_eq!(ledger_names(&c, next["access_token"].as_str().unwrap()).await, ["하나 장부"]);
+    }
+
+    #[tokio::test]
+    async fn concurrent_refreshes_check_each_client_resource_and_grant() {
+        let c = client().await;
+        let id = public_client(&c).await;
+        let other_id = public_client(&c).await;
+        let one = connect(&c, &id, 1).await;
+        let two = connect(&c, &id, 2).await;
+        let wrong_target = [
+            ("grant_type", "refresh_token"),
+            ("refresh_token", one["refresh_token"].as_str().unwrap()),
+            ("client_id", id.as_str()),
+            ("resource", "https://other.example.com/api/mcp"),
+        ];
+        let ((a, first), (b, second), (bad_app, app_error), (bad_target, target_error)) = tokio::join!(
+            renew(&c, &id, &one),
+            renew(&c, &id, &two),
+            renew(&c, &other_id, &one),
+            token(&c, &wrong_target, None),
+        );
+        assert_eq!((a, b), (Status::Ok, Status::Ok));
+        assert_eq!((bad_app, app_error["error"].as_str()), (Status::BadRequest, Some("invalid_grant")));
+        assert_eq!((bad_target, target_error["error"].as_str()), (Status::BadRequest, Some("invalid_target")));
+        assert_eq!(ledger_names(&c, first["access_token"].as_str().unwrap()).await, ["하나 장부"]);
+        assert_eq!(ledger_names(&c, second["access_token"].as_str().unwrap()).await, ["둘 장부"]);
+    }
+
+    #[tokio::test]
+    async fn waiting_refresh_does_not_keep_old_tokens_or_revoked_grants_alive() {
+        let c = client().await;
+        let state = c.rocket().state::<AppState>().unwrap();
+        let id = public_client(&c).await;
+        let original = connect(&c, &id, 1).await;
+        let grant = oauth_grant::Entity::find().of_user(1).one(&state.db).await.unwrap().unwrap();
+
+        // 클라이언트 인증이 늦어진 요청이 아직 대기 중이어도, 교체가 끝난 뒤 새로 온 재시도는 거절한다.
+        let waiting = state.oauth_refreshes.join(original["refresh_token"].as_str().unwrap());
+        let (status, issued) = renew(&c, &id, &original).await;
+        assert_eq!(status, Status::Ok);
+        let (status, error) = renew(&c, &id, &original).await;
+        assert_eq!((status, error["error"].as_str()), (Status::BadRequest, Some("invalid_grant")));
+
+        oauth_grant::Entity::delete_many().of_user(1).exec(&state.db).await.unwrap();
+        let log = super::Diagnostic::new("refresh_token").client(grant.oauth_client_id, &grant.client_name);
+        let result = state.oauth_refreshes.refresh(&state.db, &waiting, BASE, grant.oauth_client_id, None, log).await;
+        let Err(error) = result else { panic!("연결을 끊었는데 대기하던 요청에 토큰이 반환됨") };
+        assert_eq!((error.status, error.error), (Status::BadRequest, "invalid_grant"));
+        assert_eq!(renew(&c, &id, &issued).await.0, Status::BadRequest);
+    }
+
+    #[tokio::test]
+    async fn competing_servers_cannot_overwrite_a_rotation() {
+        let c = client().await;
+        let state = c.rocket().state::<AppState>().unwrap();
+        // 서버 상태가 따로여서 메모리에서 합치지 못해도 DB 교체는 하나만 성공한다.
+        let other = test_client(state.config.clone(), state.db.clone()).await;
+        let id = public_client(&c).await;
+        let original = connect(&c, &id, 1).await;
+        let (a, b) = tokio::join!(renew(&c, &id, &original), renew(&other, &id, &original));
+        let ((status, winner), (failed, error)) = if a.0 == Status::Ok { (a, b) } else { (b, a) };
+        assert_eq!(status, Status::Ok);
+        assert_eq!((failed, error["error"].as_str()), (Status::BadRequest, Some("invalid_grant")));
+        assert_eq!(ledger_names(&c, winner["access_token"].as_str().unwrap()).await, ["하나 장부"]);
+        assert_eq!(renew(&other, &id, &winner).await.0, Status::Ok);
+    }
+
+    #[tokio::test]
+    async fn access_expiry_allows_refresh_but_refresh_expiry_ends_the_grant() {
+        let c = client().await;
+        let db = &c.rocket().state::<AppState>().unwrap().db;
+        let id = public_client(&c).await;
+        let original = connect(&c, &id, 1).await;
+        let mut grant = oauth_grant::ActiveModel::from(oauth_grant::Entity::find().of_user(1).one(db).await.unwrap().unwrap());
+        grant.access_expires_at = Set(Utc::now() - Duration::minutes(1));
+        grant.update(db).await.unwrap();
+        let access = original["access_token"].as_str().unwrap();
+        assert_eq!(mcp(&c, Some(access), "ping", json!({})).await.0, Status::Unauthorized);
+        let (status, current) = renew(&c, &id, &original).await;
+        assert_eq!(status, Status::Ok);
+        assert_eq!(ledger_names(&c, current["access_token"].as_str().unwrap()).await, ["하나 장부"]);
+
+        let grant = oauth_grant::Entity::find().of_user(1).one(db).await.unwrap().unwrap();
+        assert!(grant.access_expires_at > Utc::now() + Duration::minutes(59));
+        assert!(grant.refresh_expires_at > Utc::now() + Duration::days(89));
+        let mut grant = oauth_grant::ActiveModel::from(grant);
+        grant.refresh_expires_at = Set(Utc::now() - Duration::minutes(1));
+        grant.update(db).await.unwrap();
+        let (status, error) = renew(&c, &id, &current).await;
+        assert_eq!((status, error["error"].as_str()), (Status::BadRequest, Some("invalid_grant")));
+        assert!(oauth_grant::Entity::find().of_user(1).one(db).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
     async fn confidential_clients_must_send_their_secret() {
         let c = client().await;
         // token_endpoint_auth_method를 생략하면 client_secret_basic (RFC 7591)
@@ -1190,6 +1335,13 @@ mod tests {
         let basic = base64::engine::general_purpose::STANDARD.encode(format!("{client_id}:{secret}"));
         let (status, v) = token(&c, &body, Some(&basic)).await;
         assert_eq!(status, Status::Ok, "{v}");
+
+        // 같은 토큰으로 동시에 요청해도 비밀을 확인한 요청만 결과를 받는다.
+        let body = [("grant_type", "refresh_token"), ("refresh_token", v["refresh_token"].as_str().unwrap())];
+        let ((ok, renewed), (missing, error)) = tokio::join!(token(&c, &body, Some(&basic)), renew(&c, &client_id, &v));
+        assert_eq!(ok, Status::Ok);
+        assert_eq!((missing, error["error"].as_str()), (Status::Unauthorized, Some("invalid_client")));
+        assert_eq!(ledger_names(&c, renewed["access_token"].as_str().unwrap()).await, ["하나 장부"]);
 
         // client_secret_post도 된다
         let code = approve(&c, &client_id, 1).await;
