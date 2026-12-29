@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 
 import { errorMessage } from '../api/client'
 import type { CardMonthReport } from '../api/types'
@@ -11,6 +11,15 @@ export function Loading({ label = '불러오는 중…' }: { label?: string }) {
 
 export function ErrorBox({ error }: { error: unknown }) {
   return <div className="error-box">{errorMessage(error)}</div>
+}
+
+export function ServiceDocumentLinks({ style }: { style?: CSSProperties }) {
+  return (
+    <nav aria-label="서비스 문서" className="row wrap" style={{ gap: '4px 16px', ...style }}>
+      <a href="/privacy.html">개인정보처리방침</a>
+      <a href="/terms.html">이용약관</a>
+    </nav>
+  )
 }
 
 export function Panel({

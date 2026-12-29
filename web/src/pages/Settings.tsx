@@ -18,7 +18,7 @@ import {
 } from '../api/queries'
 import type { ApiToken, ConnectedApp, Ledger, PaymentMethod } from '../api/types'
 import CardForm from '../components/CardForm'
-import { ErrorBox, Loading, Panel } from '../components/Common'
+import { ErrorBox, Loading, Panel, ServiceDocumentLinks } from '../components/Common'
 import Modal from '../components/Modal'
 import { useToast } from '../components/Toast'
 import { dateTime, PAYMENT_KIND_LABEL } from '../lib/format'
@@ -34,6 +34,9 @@ export default function Settings() {
         <h1>설정</h1>
       </div>
       <Account />
+      <Panel title="서비스 문서">
+        <ServiceDocumentLinks />
+      </Panel>
       {session.data?.user?.isAdmin && (
         <Panel title="자동 입력 규칙">
           <Link className="btn" to="/settings/app-rules">규칙 관리</Link>
