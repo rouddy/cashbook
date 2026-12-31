@@ -226,7 +226,7 @@ jobs:
           command: |
             : "${SUPPLY_JSON_KEY_DATA:?Google Play 서비스 계정 JSON을 설정하세요}"
             bundle exec fastlane supply \
-              --package_name com.rouddy.cashbook.relay.play \
+              --package_name com.rouddy.cashbook.relay \
               --aab /tmp/android-store-release/play.aab \
               --track internal \
               --release_status draft \

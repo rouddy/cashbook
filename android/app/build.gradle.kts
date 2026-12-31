@@ -31,7 +31,6 @@ android {
     productFlavors {
         create("play") {
             dimension = "distribution"
-            applicationIdSuffix = ".play"
             isDefault = true
         }
         create("withSms") {
