@@ -11,10 +11,10 @@
 
 | Flavor | 앱 ID | 자동 입력 |
 |---|---|---|
-| `play` (기본) | `com.rouddy.cashbook.relay.play` | 앱 알림. 기본 문자 앱과 SMS 배달 수신기를 등록한 앱은 알림 선택·수집 대상에서 제외 |
-| `withSms` (직접 배포) | `com.rouddy.cashbook.relay` | 앱 알림, SMS·MMS 수신, 받은 문자에서 번호·샘플 선택 |
+| `play` (Google Play, 기본) | `com.rouddy.cashbook.relay` | 앱 알림. 기본 문자 앱과 SMS 배달 수신기를 등록한 앱은 알림 선택·수집 대상에서 제외 |
+| `withSms` (원스토어·직접 배포) | `com.rouddy.cashbook.relay` | 앱 알림, SMS·MMS 수신, 받은 문자에서 번호·샘플 선택 |
 
-문자 포함판은 기존 APK와 앱 ID가 같아 같은 키로 서명하면 업데이트할 수 있습니다. 두 판은 함께 설치할 수 있고 API 토큰·규칙·기기 내 기록은 따로 저장합니다.
+Android는 앱 ID가 같은 두 판을 하나의 앱으로 인식합니다. 서명 키가 같고 버전 코드가 기존 설치 이상이면 기존 앱을 교체하고 API 토큰·규칙·기기 내 기록을 이어서 사용할 수 있습니다.
 
 ```bash
 cd android
@@ -31,6 +31,7 @@ AAB는 `app/build/outputs/bundle/playRelease/app-play-release.aab`, APK는 `app/
 
 릴리스 서명은 환경 변수 또는 `~/.gradle/gradle.properties`의 `CASHBOOK_KEYSTORE_FILE`, `CASHBOOK_KEYSTORE_PASSWORD`, `CASHBOOK_KEY_ALIAS`, `CASHBOOK_KEY_PASSWORD`로 설정합니다. 키를 생략하면 서명 없는 결과물이 생성됩니다.
 CircleCI의 `android-apk` 작업은 설정한 키로 서명한 Play AAB(`bundle/`)와 문자 포함 APK(`apk/`)를 보관합니다.
+원스토어에 출시할 때는 `master` 빌드의 `android-apk` → **Artifacts**에서 `apk/cashbook_withSms_<versionName>_<versionCode>.apk`를 내려받습니다. ONEconsole의 상품 화면에서 APK를 등록하고 검증을 요청합니다. [ONEconsole](https://dev.onestore.net/) · [상품 등록 및 업데이트 안내](https://onestore-dev.gitbook.io/dev/help/faq/apps)
 
 ## Google Play 출시 준비
 
@@ -207,5 +208,5 @@ adb -s emulator-5554 emu sms send 15447200 "신한카드(1234)승인 홍*동 12,
 adb -s emulator-5554 shell cmd notification post -t "카카오페이" test-tag "스타벅스 4,500원 결제 완료"
 ```
 
-앱에서 알림 이용에 동의한 뒤, Play판의 시스템 알림 접근은 `adb -s emulator-5554 shell cmd notification allow_listener com.rouddy.cashbook.relay.play/com.rouddy.cashbook.relay.source.NotificationCaptureService`로도 허용할 수 있습니다.
-문자 포함판의 알림 구성요소는 `com.rouddy.cashbook.relay/.source.NotificationCaptureService`이고, 문자 권한은 `adb -s emulator-5554 shell pm grant com.rouddy.cashbook.relay android.permission.RECEIVE_SMS`로 허용합니다(`READ_SMS`·`RECEIVE_MMS` 동일).
+앱에서 알림 이용에 동의한 뒤, 두 판의 시스템 알림 접근은 `adb -s emulator-5554 shell cmd notification allow_listener com.rouddy.cashbook.relay/com.rouddy.cashbook.relay.source.NotificationCaptureService`로도 허용할 수 있습니다.
+문자 포함판의 문자 권한은 `adb -s emulator-5554 shell pm grant com.rouddy.cashbook.relay android.permission.RECEIVE_SMS`로 허용합니다(`READ_SMS`·`RECEIVE_MMS` 동일).
